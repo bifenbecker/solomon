@@ -11,10 +11,11 @@ export type CaseItem = {
   tracking: boolean
   registryAt: string | null
   createdAt: string
+  joinedAt: string
   updatedAt: string
   archivedAt: string | null
   deletedAt: string | null
-  role: 'lead' | 'lawyer' | 'client'
+  role: "lead" | "lawyer" | "client"
   nextHearing: string | null
   nextDeadline: string | null
   leadName: string
@@ -24,7 +25,8 @@ export type CaseItem = {
 export type Member = {
   userId: string
   name: string
-  role: CaseItem['role']
+  role: CaseItem["role"]
   fingerprints: string[]
-  status: 'pending' | 'active'
+  status: "pending" | "active"
+  requestUpdatedAt: string | null
 }

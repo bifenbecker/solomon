@@ -1,6 +1,6 @@
 import { createMessage, decrypt, encrypt, readMessage, sign, verify } from "openpgp"
 import { z } from "zod"
-import { api } from "../api"
+import { api, post } from "../api"
 import { checkedKey, profile, type Recipient } from "./profile"
 import { unlockVault } from "./vault"
 
@@ -12,7 +12,15 @@ const utf8 = new TextEncoder()
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 type Kind = "text" | "file"
 type Signed = { signed: Uint8Array; id: string }
-type Signer = Omit<Recipient, "id"> & { revokedAt: string | null }
+type Signer = Recipient & {
+  revokedAt: string | null
+  receivedAt?: string | null
+  materialId?: string | null
+  caseId?: string | null
+  clientId?: string | null
+  kind?: string | null
+  attachment?: boolean
+}
 
 export async function recipients(caseId?: string, clientId?: string): Promise<Recipient[]> {
   const params = new URLSearchParams()
@@ -24,6 +32,42 @@ export async function recipients(caseId?: string, clientId?: string): Promise<Re
 function header(kind: Kind, context: string, userId: string, deviceId: string) {
   if (!context) throw new Error("invalidContext")
   return JSON.stringify(["solomon:material:1", kind, context, userId, deviceId]) + "\n"
+}
+
+const materialContext = z.tuple([
+  z.literal("materials"),
+  z.uuid(),
+  z.string().nullable(),
+  z.enum(["chat", "documents", "notes"]),
+  z.uuid(),
+  z.enum(["body", "file"]),
+])
+
+function material(context: string) {
+  if (!context.startsWith('["materials",')) return
+  const [, caseId, clientId, kind, id, part] = materialContext.parse(JSON.parse(context))
+  return { caseId, clientId, kind, id, part }
+}
+
+async function freshTargets(context: string, targets: Recipient[]) {
+  const scope = material(context)
+  if (!scope) return targets
+  const current = await recipients(scope.caseId, scope.clientId ?? undefined)
+  if (
+    current.length !== targets.length ||
+    current.some(
+      (row) =>
+        !targets.some(
+          (target) =>
+            target.id === row.id &&
+            target.fingerprint === row.fingerprint &&
+            target.userId === row.userId,
+        ),
+    )
+  ) {
+    throw new Error("recipients_changed")
+  }
+  return current
 }
 
 async function signedBytes(bytes: Uint8Array, kind: Kind, context: string): Promise<Signed> {
@@ -54,7 +98,13 @@ async function wrap({ signed, id }: Signed, targets: Recipient[]) {
   }
 }
 
-async function unwrap(cipher: string | Uint8Array, kind: Kind, context: string, author?: string) {
+async function unwrap(
+  cipher: string | Uint8Array,
+  kind: Kind,
+  context: string,
+  author?: string,
+  sharing = false,
+) {
   const [vault, message] = await Promise.all([
     unlockVault(),
     typeof cipher === "string"
@@ -68,8 +118,38 @@ async function unwrap(cipher: string | Uint8Array, kind: Kind, context: string, 
     config: profile,
   })
   const id = z.uuid().parse(filename)
-  const signer = await api<Signer>(`/api/devices/signer?id=${encodeURIComponent(id)}`)
-  if (author !== undefined && author !== signer.userId) throw new Error("invalidAuthor")
+  const params = new URLSearchParams({ id })
+  const scope = material(context)
+  if (scope) {
+    if (!author || scope.part !== (kind === "file" ? "file" : "body")) throw new Error("invalidContext")
+    params.set("caseId", scope.caseId)
+    params.set("materialId", scope.id)
+  } else if (context.startsWith("parties:")) params.set("caseId", context.slice(8))
+  const signer = await api<Signer>(`/api/devices/signer?${params}`)
+  if (signer.id !== id || (author !== undefined && author !== signer.userId))
+    throw new Error("invalidAuthor")
+  if (scope) {
+    const queued =
+      sharing &&
+      scope.kind === "chat" &&
+      kind === "text" &&
+      id === vault.id &&
+      signer.materialId === null &&
+      signer.receivedAt === null &&
+      signer.revokedAt === null
+    if (
+      !queued &&
+      (signer.materialId !== scope.id ||
+        signer.caseId !== scope.caseId ||
+        signer.clientId !== scope.clientId ||
+        signer.kind !== scope.kind ||
+        (kind === "file" && !signer.attachment) ||
+        !signer.receivedAt ||
+        !Number.isFinite(Date.parse(signer.receivedAt)))
+    ) {
+      throw new Error("invalidContext")
+    }
+  }
   const { data, signatures } = await verify({
     message: await readMessage({ binaryMessage: signed, config: profile }),
     verificationKeys: await checkedKey(signer.publicKey, signer.fingerprint),
@@ -80,8 +160,16 @@ async function unwrap(cipher: string | Uint8Array, kind: Kind, context: string, 
   if (signatures.length !== 1) throw new Error("invalidProof")
   await signatures[0].verified
   const created = (await signatures[0].signature).packets[0]?.created
-  if (!created || (signer.revokedAt && created.getTime() >= Date.parse(signer.revokedAt)))
-    throw new Error("revoked")
+  if (!created) throw new Error("invalidProof")
+  if (signer.revokedAt !== null) {
+    if (!(created.getTime() < Date.parse(signer.revokedAt))) throw new Error("revoked")
+    if (!scope) {
+      const [kind, record] = context.split(":")
+      if (typeof cipher !== "string" || !["parties", "calendar"].includes(kind))
+        throw new Error("revoked")
+      await post("/api/devices/signer", { id, kind, record, cipher })
+    }
+  }
   const expected = header(kind, context, signer.userId, id)
   const offset = utf8.encode(expected).length
   if (decoder.decode(data.subarray(0, offset)) !== expected) throw new Error("invalidContext")
@@ -89,7 +177,11 @@ async function unwrap(cipher: string | Uint8Array, kind: Kind, context: string, 
 }
 
 export async function seal(text: string, context: string, recipients: Recipient[]): Promise<string> {
-  return encrypt(await wrap(await signedBytes(utf8.encode(text), "text", context), recipients))
+  const [signed, targets] = await Promise.all([
+    signedBytes(utf8.encode(text), "text", context),
+    freshTargets(context, recipients),
+  ])
+  return encrypt(await wrap(signed, targets))
 }
 
 export async function open(cipher: string, context: string, author?: string): Promise<string> {
@@ -101,8 +193,12 @@ export async function sealFile(
   context: string,
   recipients: Recipient[],
 ): Promise<Uint8Array> {
+  const [signed, targets] = await Promise.all([
+    signedBytes(bytes, "file", context),
+    freshTargets(context, recipients),
+  ])
   return encrypt({
-    ...(await wrap(await signedBytes(bytes, "file", context), recipients)),
+    ...(await wrap(signed, targets)),
     format: "binary",
   })
 }
@@ -117,7 +213,7 @@ export async function reshare(
   recipients: Recipient[],
   author?: string,
 ): Promise<string> {
-  return encrypt(await wrap(await unwrap(cipher, "text", context, author), recipients))
+  return encrypt(await wrap(await unwrap(cipher, "text", context, author, true), recipients))
 }
 
 export async function reshareFile(

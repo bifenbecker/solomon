@@ -55,38 +55,59 @@ export function newRecoveryCode() {
 }
 
 type Recovery = { publicKey: string; backup: string; password?: string }
+type Replacement = { id: string; password: string }
+type Release = {
+  history?: { backup: string; fingerprint: string }[]
+  transfer?: string
+  signingKey?: string
+}
 
 async function finish(
   draft: Draft,
-  history: string[],
   recoveryKey: string,
   recoveryPrivate?: PrivateKey,
-  recovery?: Recovery,
+  { recovery, replacement }: { recovery?: Recovery; replacement?: Replacement } = {},
 ) {
   const { device, encryption, signing, secret } = draft
-  const backup = await encrypt({
-    message: await createMessage({ text: encryption.armor() }),
-    encryptionKeys: await checkedKey(recoveryKey),
-    config: profile,
-  })
-  await saveVault(
-    {
-      id: device.id,
-      userId: device.userId,
-      history: [encryption.armor(), ...history],
-      signing: signing.armor(),
-      recoveryKey,
-    },
-    secret,
+  const subject = replacement ? { ...device, id: `${device.id}:replace:${replacement.id}` } : device
+  const encryptionKeys = await checkedKey(recoveryKey)
+  const future = await Promise.all(Array.from({ length: 6 }, generate))
+  const all = [encryption, ...future.map((pair) => pair.privateKey)]
+  const [current, ...reserves] = await Promise.all(
+    all.map(async (key) => ({
+      publicKey: key.toPublic().armor(),
+      backup: await encrypt({
+        message: await createMessage({ text: key.armor() }),
+        encryptionKeys,
+        config: profile,
+      }),
+    })),
   )
-  await post("/api/devices", {
+  const vault = {
+    id: device.id,
+    userId: device.userId,
+    signing: signing.armor(),
+    own: all.map((key) => key.armor()),
+    history: [] as string[],
+    recoveryKey,
+  }
+  await saveVault(vault, secret)
+  const release = await post<Release>("/api/devices", {
     action: "finish",
     id: device.id,
     signature: await proof(device, signing, "enroll"),
-    recoveryProof: recoveryPrivate ? await proof(device, recoveryPrivate, "recover") : undefined,
-    backup,
+    recoveryProof: recoveryPrivate ? await proof(subject, recoveryPrivate, "recover") : undefined,
+    backup: current.backup,
+    reserves,
     recovery,
+    replacement,
   })
+  if (!recovery) {
+    vault.history = recoveryPrivate
+      ? await restore(release, recoveryPrivate)
+      : await acceptTransfer(draft, release, encryptionKeys.getFingerprint())
+    await saveVault(vault, secret)
+  }
   await checkVault(device.id)
 }
 
@@ -96,23 +117,27 @@ export async function checkVault(id: string) {
 
 export async function initialize(draft: Draft, code: string, password?: string) {
   const { privateKey, publicKey } = await generate()
-  await finish(draft, [], publicKey.armor(), privateKey, {
-    publicKey: publicKey.armor(),
-    backup: await protect(privateKey.armor(), code),
-    password,
+  await finish(draft, publicKey.armor(), privateKey, {
+    recovery: {
+      publicKey: publicKey.armor(),
+      backup: await protect(privateKey.armor(), code),
+      password,
+    },
   })
 }
 
-export async function recover(draft: Draft, code: string) {
-  const account = await post<Recovery & { history: { backup: string; fingerprint: string }[] }>(
-    "/api/devices",
-    { action: "history" },
-  )
+export async function recover(draft: Draft, code: string, replacement?: Replacement) {
+  const account = await post<Recovery>("/api/devices", { action: "history" })
   const armoredKey = await unprotect(account.backup, code.trim().toLowerCase()).catch(() => {
     throw new Error("badCode")
   })
   const key = await readPrivateKey({ armoredKey, config: profile })
   await checkedKey(account.publicKey, key.getFingerprint())
+  await finish(draft, account.publicKey, key, { replacement })
+}
+
+async function restore(account: Release, key: PrivateKey) {
+  if (!account.history?.length) throw new Error("invalidKey")
   const history: string[] = []
   for (const { backup, fingerprint } of account.history) {
     const message = await readMessage({ armoredMessage: backup, config: profile })
@@ -121,7 +146,7 @@ export async function recover(draft: Draft, code: string) {
     if (previous.getFingerprint() !== fingerprint) throw new Error("invalidKey")
     history.push(previous.armor())
   }
-  await finish(draft, history, account.publicKey, key)
+  return history
 }
 
 export async function approve(device: Enrollment, password: string) {
@@ -143,6 +168,7 @@ export async function approve(device: Enrollment, password: string) {
   })
   await post("/api/devices", {
     action: "approve",
+    fingerprint: vault.fingerprint,
     id: device.id,
     signature: await proof(device, vault.signing, "approve"),
     transfer,
@@ -151,10 +177,15 @@ export async function approve(device: Enrollment, password: string) {
 }
 
 export async function pair(draft: Draft) {
-  const { signingKey, transfer } = await post<{ signingKey: string; transfer: string }>("/api/devices", {
+  const { recoveryKey } = await post<{ recoveryKey: string }>("/api/devices", {
     action: "claim",
     id: draft.device.id,
   })
+  await finish(draft, recoveryKey)
+}
+
+async function acceptTransfer(draft: Draft, { signingKey, transfer }: Release, fingerprint: string) {
+  if (!transfer || !signingKey) throw new Error("invalidProof")
   const result = await decrypt({
     message: await readMessage({ armoredMessage: transfer, config: profile }),
     decryptionKeys: draft.encryption,
@@ -172,5 +203,6 @@ export async function pair(draft: Draft) {
       recoveryKey: z.string().max(8192),
     })
     .parse(JSON.parse(result.data))
-  await finish(draft, payload.history, payload.recoveryKey)
+  await checkedKey(payload.recoveryKey, fingerprint)
+  return payload.history
 }

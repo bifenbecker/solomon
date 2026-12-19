@@ -16,7 +16,7 @@ CREATE TABLE devices (
   signing_fingerprint text NOT NULL UNIQUE,
   token_hash text UNIQUE,
   unlock_secret text,
-  backup text,
+  key_slot integer NOT NULL DEFAULT 0,
   approved_at timestamptz,
   revoked_at timestamptz,
   last_seen_at timestamptz NOT NULL DEFAULT now(),
@@ -24,6 +24,15 @@ CREATE TABLE devices (
 );
 
 CREATE INDEX devices_user ON devices(user_id, last_seen_at DESC);
+
+CREATE TABLE device_keys (
+  device_id text NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  slot integer NOT NULL,
+  public_key text NOT NULL,
+  fingerprint text NOT NULL UNIQUE,
+  backup text NOT NULL,
+  PRIMARY KEY(device_id,slot)
+);
 
 CREATE TABLE device_enrollment (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -36,6 +45,7 @@ CREATE TABLE device_enrollment (
   signing_fingerprint text NOT NULL,
   unlock_secret text NOT NULL,
   approved_by text REFERENCES devices(id) ON DELETE CASCADE,
+  approved_fingerprint text,
   transfer text,
   expires_at timestamptz NOT NULL DEFAULT now() + interval '10 minutes'
 );

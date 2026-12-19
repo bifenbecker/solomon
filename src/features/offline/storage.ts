@@ -2,7 +2,16 @@ import { openDB, type DBSchema } from "idb"
 import type { CaseItem } from "@/entities/case"
 
 export type Excerpt = { text: string; author: string; at: string }
-export type Card = Pick<CaseItem, "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"> & { messages: Excerpt[] }
+export type Dialog = { clientId?: string; name?: string; fingerprints: string[] }
+export type Card = Pick<
+  CaseItem,
+  "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"
+> & {
+  joinedAt?: string
+  updatedAt?: string
+  messages: Excerpt[]
+  dialogs?: Dialog[]
+}
 export type Appointment = {
   id: string
   kind: "hearing" | "deadline" | "personal"
@@ -14,12 +23,16 @@ export type Appointment = {
 }
 export type Pending = {
   id: string
+  joinedAt?: string
+  updatedAt?: string
   kind: "chat"
-  cipher: string
   caseId: string
   clientId?: string
   deviceIds: string[]
-}
+} & (
+  | { cipher: string; text?: never; fingerprints?: never }
+  | { text: string; cipher?: never; fingerprints?: string[] }
+)
 export type Snapshot = {
   userId: string
   deviceId: string
@@ -43,6 +56,7 @@ interface OfflineDB extends DBSchema {
 }
 
 const name = "solomon-offline"
+let source: string | undefined
 export const ttl = 24 * 60 * 60 * 1000
 
 export function valid(checkedAt: number) {
@@ -67,21 +81,26 @@ export async function load() {
   }
 }
 
-export async function write(row: Envelope, revision?: string) {
+export async function write(row: Envelope, revision?: string, active?: () => boolean) {
   const db = await database()
   try {
     const tx = db.transaction("vault", "readwrite")
-    if ((await tx.store.get("current"))?.revision !== revision) throw new Error("changed")
+    if ((await tx.store.get("current"))?.revision !== revision || active?.() === false)
+      throw new Error("changed")
     await tx.store.put(row, "current")
     await tx.done
+    broadcast()
   } finally {
     db.close()
   }
 }
 
 export function watchVault(listener: () => void) {
+  source ??= crypto.randomUUID()
   const channel = new BroadcastChannel(name)
-  channel.onmessage = listener
+  channel.onmessage = (event) => {
+    if (event.data !== source) listener()
+  }
   window.addEventListener(name, listener)
   return () => {
     channel.close()
@@ -89,31 +108,44 @@ export function watchVault(listener: () => void) {
   }
 }
 
-function notify() {
-  window.dispatchEvent(new Event(name))
+function broadcast() {
   if ("BroadcastChannel" in window) {
     const channel = new BroadcastChannel(name)
-    channel.postMessage("lock")
+    channel.postMessage(source ?? "lock")
     channel.close()
   }
 }
 
-export async function invalidate() {
-  const row = await load()
-  if (row && !row.stale) {
-    await write({ ...row, stale: true, revision: crypto.randomUUID() }, row.revision)
-    notify()
-  }
+function notify() {
+  window.dispatchEvent(new Event(name))
+  broadcast()
 }
 
-export async function clearOffline(): Promise<void> {
-  notify()
+async function revoke(deviceId?: string, stale = false) {
   if (!("indexedDB" in window)) return
   const db = await database()
   try {
-    await db.clear("vault")
+    const tx = db.transaction("vault", "readwrite")
+    const row = await tx.store.get("current")
+    if (!row || (deviceId && deviceId !== row.deviceId)) return
+    if (stale) {
+      if (row.stale) return
+      await tx.store.put({ ...row, stale: true, revision: crypto.randomUUID() }, "current")
+    } else {
+      await tx.store.delete("current")
+    }
+    await tx.done
+    notify()
   } finally {
     db.close()
-    notify()
   }
+}
+
+export function invalidate(deviceId: string) {
+  return revoke(deviceId, true)
+}
+
+export function clearOffline(deviceId?: string) {
+  if (!deviceId) notify()
+  return revoke(deviceId)
 }

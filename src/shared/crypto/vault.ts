@@ -9,7 +9,8 @@ const vaultSchema = z.object({
   userId: z.string(),
   id: z.string(),
   signing: z.string(),
-  history: historyKeys.min(1),
+  own: historyKeys.min(1),
+  history: historyKeys,
   recoveryKey: z.string(),
 })
 
@@ -62,17 +63,23 @@ async function loadVault() {
   const vault = vaultSchema.parse(JSON.parse(await unprotect(ciphertext, unlock.secret)))
   if (vault.id !== unlock.id || vault.userId !== unlock.userId) throw new Error("invalidKey")
   const [signing, ...keys] = await Promise.all(
-    [vault.signing, ...vault.history].map((armoredKey) =>
+    [vault.signing, ...vault.own, ...vault.history].map((armoredKey) =>
       readPrivateKey({ armoredKey, config: profile }),
     ),
   )
-  if (
-    signing.getFingerprint() !== unlock.signingFingerprint ||
-    keys[0]?.getFingerprint() !== unlock.fingerprint
-  ) {
+  const slot = keys.findIndex((key) => key.getFingerprint() === unlock.fingerprint)
+  if (signing.getFingerprint() !== unlock.signingFingerprint || slot < 0 || slot >= vault.own.length) {
     throw new Error("invalidKey")
   }
-  return { ...vault, signing, keys }
+  return {
+    id: vault.id,
+    userId: vault.userId,
+    recoveryKey: vault.recoveryKey,
+    signing,
+    fingerprint: unlock.fingerprint,
+    history: [...vault.own.slice(0, slot + 1), ...vault.history],
+    keys: [...keys.slice(0, slot + 1), ...keys.slice(vault.own.length)],
+  }
 }
 
 let opening: ReturnType<typeof loadVault> | undefined

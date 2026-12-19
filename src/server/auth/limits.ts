@@ -18,10 +18,11 @@ export async function limit(key: string, maximum: number) {
   if (!rows.length) throw new HttpError(429, "rate_limit")
 }
 
-export async function limitRequest(headers: Headers, action: string) {
+export async function limitRequest(headers: Headers, action: string, allowed?: ReadonlySet<string>) {
+  if (allowed && !allowed.has(action)) throw new HttpError(404, "not_found")
   const ip = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
-  await limit("total", 600)
   await limit(`network:${ip && isIP(ip) ? ip : "unknown"}:${action}`, action === "register" ? 12 : 40)
+  await limit("total", 600)
   await query(`WITH cleanup AS (DELETE FROM auth_confirmations WHERE expires_at <= now())
                DELETE FROM auth_attempts WHERE expires_at <= now()`)
 }

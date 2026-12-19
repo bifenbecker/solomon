@@ -62,7 +62,7 @@ const attestation = credential.extend({
       .optional(),
   }),
 })
-const purpose = z.enum(["add-key", "remove-key", "change-password", "device"])
+const purpose = z.enum(["add-key", "remove-key", "change-password", "device", "mcp-grant"])
 const confirmation = z.strictObject({ password: z.string().min(1).max(128) })
 
 function success(result: Response, error: string) {
@@ -157,10 +157,9 @@ export async function manage(
   if (!sessionId) throw new HttpError(401, "unauthorized")
   if (action === "save-key") {
     const body = z.strictObject({ name, response: attestation }).parse(data)
-    return success(
-      await auth.api.verifyPasskeyRegistration({ headers, body, asResponse: true }),
-      "invalid_passkey",
-    )
+    const result = await auth.api.verifyPasskeyRegistration({ headers, body, asResponse: true })
+    if (!result.ok && (await passkeys(user.id)).length >= 10) throw new HttpError(409, "key_limit")
+    return success(result, "invalid_passkey")
   }
   if (action !== "add-key" && action !== "remove-key" && action !== "change-password") {
     throw new HttpError(404, "not_found")

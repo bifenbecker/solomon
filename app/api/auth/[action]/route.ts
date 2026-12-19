@@ -13,18 +13,32 @@ import {
   register,
 } from "@/server/auth/operations.ts"
 
+const getActions = new Set(["passkeys"])
+const postActions = new Set([
+  "sign-out",
+  "login",
+  "register",
+  "login-options",
+  "login-key",
+  "confirm",
+  "add-key",
+  "save-key",
+  "remove-key",
+  "change-password",
+])
+
 export const GET = publicRoute(async (req, { action }) => {
-  if (action !== "passkeys") throw new HttpError(404, "not_found")
+  await limitRequest(req.headers, action, getActions)
   const actor = await requireActor(req)
   return passkeys(actor.id)
 })
 
 export const POST = publicRoute(async (req, { action }) => {
   const headers = req.headers
+  await limitRequest(headers, action, postActions)
   if (action === "sign-out") return logout(headers)
   if (headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new HttpError(415, "invalid_input")
-  await limitRequest(headers, action)
   const data = await body(req, 65536)
   switch (action) {
     case "login":

@@ -6,7 +6,7 @@ import { post } from "@/shared/api"
 
 export type Change = "add-key" | "remove-key" | "change-password"
 
-export async function authenticate(purpose?: Change | "device", password = "") {
+export async function authenticate(purpose?: Change | "device" | "mcp-grant", password = "") {
   const optionsJSON = await post<PublicKeyCredentialRequestOptionsJSON>("/api/auth/login-options")
   if (purpose && !optionsJSON.allowCredentials?.length) return password
   const { startAuthentication } = await import("@simplewebauthn/browser")

@@ -32,6 +32,7 @@ const commands = z.discriminatedUnion("action", [
     id,
     password,
     signature,
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     transfer: armored("MESSAGE", 768000),
   }),
   z.object({ action: z.literal("claim"), id }),
@@ -41,15 +42,22 @@ const commands = z.discriminatedUnion("action", [
     id,
     signature,
     backup,
+    reserves: z.array(z.object({ publicKey: key, backup })).length(6),
     recovery: z.object({ publicKey: key, backup, password: password.optional() }).optional(),
     recoveryProof: signature.optional(),
+    replacement: z.strictObject({ id, password }).optional(),
   }),
   z.object({ action: z.literal("remove"), id, password }),
   z.object({ action: z.literal("reset"), password }),
   z.object({ action: z.literal("cancel") }),
 ])
 
-type Pending = Enrollment & { session: string; approvedBy: string | null; transfer: string | null }
+type Pending = Enrollment & {
+  session: string
+  approvedBy: string | null
+  transfer: string | null
+  approvedFingerprint: string | null
+}
 type Command = z.infer<typeof commands>
 
 async function validateKey(value: string) {
@@ -108,7 +116,7 @@ async function pending(q: typeof query, userId: string, deviceId: string) {
   const [device] = await q<Pending>(
     `SELECT id,user_id AS "userId",label,public_key AS "publicKey",
     fingerprint,signing_key AS "signingKey",signing_fingerprint AS "signingFingerprint",session_id AS session,
-    approved_by AS "approvedBy",transfer FROM device_enrollment
+    approved_by AS "approvedBy",approved_fingerprint AS "approvedFingerprint",transfer FROM device_enrollment
     WHERE id=$1 AND user_id=$2 AND expires_at>now() FOR UPDATE`,
     [deviceId, userId],
   )
@@ -117,13 +125,56 @@ async function pending(q: typeof query, userId: string, deviceId: string) {
 }
 
 async function trusted(q: typeof query, userId: string, deviceId: string | null) {
-  const [actor] = await q<{ signingKey: string; mature: boolean }>(
-    `SELECT signing_key AS "signingKey",approved_at <= now()-interval '24 hours' AS mature
+  const [actor] = await q<{ signingKey: string; mature: boolean; fingerprint: string }>(
+    `SELECT signing_key AS "signingKey",fingerprint,approved_at <= now()-interval '24 hours' AS mature
      FROM devices WHERE id=$1 AND user_id=$2 AND ${active} FOR SHARE`,
     [deviceId, userId],
   )
   if (!actor) throw new HttpError(403, "device_required")
   return actor
+}
+
+async function advance(q: typeof query, id: string) {
+  const updated = await q(
+    `UPDATE devices d SET key_slot=k.slot,public_key=k.public_key,fingerprint=k.fingerprint
+    FROM device_keys k WHERE d.id=$1 AND k.device_id=d.id AND k.slot=d.key_slot+1
+      AND d.revoked_at IS NULL RETURNING d.id`,
+    [id],
+  )
+  if (!updated.length) throw new HttpError(409, "rotateNeeded")
+}
+
+async function requireNewApproval(q: typeof query, userId: string) {
+  const shared = await q(
+    `SELECT 1 FROM members m WHERE m.user_id=$1 AND m.role='lead'
+    AND EXISTS (SELECT 1 FROM members other WHERE other.case_id=m.case_id AND other.user_id<>$1)
+    LIMIT 1 FOR SHARE`,
+    [userId],
+  )
+  if (shared.length) throw new HttpError(403, "identityRequired")
+  await q(
+    `WITH removed AS (
+      DELETE FROM members WHERE user_id=$1 AND role<>'lead' RETURNING case_id,role
+    ), requested AS (
+      INSERT INTO case_requests(case_id,user_id,role,status,number,lead_name)
+      SELECT c.id,$1,r.role,'pending',c.number,u.name FROM removed r JOIN cases c ON c.id=r.case_id
+      JOIN members m ON m.case_id=r.case_id AND m.role='lead' JOIN "user" u ON u.id=m.user_id
+      ON CONFLICT (case_id,user_id) DO UPDATE SET role=excluded.role,status='pending',updated_at=now()
+      RETURNING case_id
+    ) INSERT INTO notifications(user_id,case_id,kind,href,urgent)
+      SELECT m.user_id,r.case_id,'devices','/cases/'||r.case_id,true FROM requested r
+      JOIN members m ON m.case_id=r.case_id AND m.role='lead'`,
+    [userId],
+  )
+}
+
+async function revokeDevice(q: typeof query, userId: string, id: string) {
+  const changed = await q(
+    `UPDATE devices SET ${revoke} WHERE id=$1 AND user_id=$2 AND ${active} RETURNING id`,
+    [id, userId],
+  )
+  if (!changed.length) throw new HttpError(404, "not_found")
+  await q("DELETE FROM device_enrollment WHERE approved_by=$1", [id])
 }
 
 async function finish(q: typeof query, device: Pending, input: Extract<Command, { action: "finish" }>) {
@@ -133,13 +184,18 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
     [userId],
   )
   await verify(device, device.signingKey, input.signature, "enroll")
+  let release: object = {}
   if (input.recovery) {
     const { key } = await validateKey(input.recovery.publicKey)
     if (account) {
       if (!account.ready || !input.recovery.password) throw new HttpError(403, "resetDenied")
-      await q(`UPDATE devices SET ${revoke},backup=NULL WHERE user_id=$1 AND ${active}`, [userId])
-      await q(`UPDATE devices SET backup=NULL WHERE user_id=$1 AND backup IS NOT NULL`, [userId])
+      await requireNewApproval(q, userId)
+      await q(`UPDATE devices SET ${revoke} WHERE user_id=$1 AND ${active}`, [userId])
+      await q(`DELETE FROM device_keys k USING devices d WHERE k.device_id=d.id AND d.user_id=$1`, [
+        userId,
+      ])
       await q("DELETE FROM device_enrollment WHERE user_id=$1 AND id<>$2", [userId, device.id])
+      await q(`DELETE FROM "session" WHERE "userId"=$1 AND id<>$2`, [userId, device.session])
       await q("DELETE FROM device_recovery WHERE user_id=$1", [userId])
     }
     if (!input.recoveryProof) throw new HttpError(403, "invalidProof")
@@ -151,28 +207,61 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
     ])
   } else {
     if (!account) throw new HttpError(403, "invalidProof")
-    if (input.recoveryProof) await verify(device, account.publicKey, input.recoveryProof, "recover")
-    else await trusted(q, userId, device.approvedBy)
+    if (input.recoveryProof) {
+      const target = input.replacement?.id
+      const subject = target ? { ...device, id: `${device.id}:replace:${target}` } : device
+      await verify(subject, account.publicKey, input.recoveryProof, "recover")
+      const live = await q<{ id: string }>(
+        `SELECT id FROM devices WHERE user_id=$1 AND ${active} FOR UPDATE`,
+        [userId],
+      )
+      if (target) {
+        if (live.length !== 3 || !live.some((row) => row.id === target) || device.approvedBy === target)
+          throw new HttpError(409, "expired")
+        await revokeDevice(q, userId, target)
+      } else if (live.length >= 3) throw new HttpError(409, "limit")
+      const history = await q(
+        `SELECT k.fingerprint,k.backup FROM device_keys k JOIN devices d ON d.id=k.device_id
+        WHERE d.user_id=$1 AND k.slot<=d.key_slot`,
+        [userId],
+      )
+      release = { history }
+      for (const row of live) if (row.id !== target) await advance(q, row.id)
+    } else {
+      if (!device.approvedBy || !device.transfer) throw new HttpError(409, "waiting")
+      const actor = await trusted(q, userId, device.approvedBy)
+      if (actor.fingerprint !== device.approvedFingerprint) throw new HttpError(409, "expired")
+      await advance(q, device.approvedBy)
+      release = { transfer: device.transfer, signingKey: actor.signingKey }
+    }
   }
   const existing = await q(`SELECT id FROM devices WHERE user_id=$1 AND ${active}`, [userId])
   if (existing.length >= 3) throw new HttpError(409, "limit")
   const token = issueToken(userId)
   await q(
     `INSERT INTO devices(id,user_id,label,public_key,fingerprint,signing_key,signing_fingerprint,unlock_secret,
-      approved_at,token_hash,backup)
-    SELECT id,user_id,label,public_key,fingerprint,signing_key,signing_fingerprint,unlock_secret,now(),$2,$3
+      approved_at,token_hash)
+    SELECT id,user_id,label,public_key,fingerprint,signing_key,signing_fingerprint,unlock_secret,now(),$2
     FROM device_enrollment WHERE id=$1`,
-    [device.id, token.hash, input.backup],
+    [device.id, token.hash],
   )
+  const keys = [{ publicKey: device.publicKey, backup: input.backup }, ...input.reserves]
+  for (const [slot, row] of keys.entries()) {
+    const parsed = await validateKey(row.publicKey)
+    await q(
+      `INSERT INTO device_keys(device_id,slot,public_key,fingerprint,backup) VALUES ($1,$2,$3,$4,$5)`,
+      [device.id, slot, parsed.key, parsed.fingerprint, row.backup],
+    )
+  }
   await q("DELETE FROM device_enrollment WHERE id=$1", [device.id])
-  return Response.json({ ok: true }, { headers: { "Set-Cookie": token.cookie } })
+  return Response.json(release, { headers: { "Set-Cookie": token.cookie } })
 }
 
 export async function deviceAction(headers: Headers, userId: string, raw: unknown) {
-  const input = commands.parse(raw)
   const session = await getSessionId(headers)
   if (!session) throw new HttpError(401, "unauthorized")
   await limit(`devices:${userId}`, 60)
+  const input = commands.parse(raw)
   if (input.action === "begin") return begin(userId, session, input)
   if (input.action === "history") {
     const [account] = await query(
@@ -180,14 +269,16 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
       [userId],
     )
     if (!account) throw new HttpError(404, "not_found")
-    const history = await query(
-      "SELECT fingerprint,backup FROM devices WHERE user_id=$1 AND backup IS NOT NULL",
-      [userId],
-    )
-    return { ...account, history }
+    return account
   }
+  if (input.action === "finish" && input.replacement && (input.recovery || !input.recoveryProof))
+    throw new HttpError(403, "invalidProof")
   const credential =
-    input.action === "finish" ? input.recovery?.password : "password" in input ? input.password : null
+    input.action === "finish"
+      ? (input.replacement?.password ?? input.recovery?.password)
+      : "password" in input
+        ? input.password
+        : null
   if (credential && !(await verifyPassword(headers, credential))) throw new HttpError(403, "reauth")
   const current = await getDevice(headers, userId)
   return transaction(async (q) => {
@@ -213,12 +304,7 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
     if (input.action === "remove") {
       const actor = await trusted(q, userId, current)
       if (!actor.mature || current === input.id) throw new HttpError(403, "tooEarly")
-      const changed = await q(
-        `UPDATE devices SET ${revoke} WHERE id=$1 AND user_id=$2 AND ${active} RETURNING id`,
-        [input.id, userId],
-      )
-      if (!changed.length) throw new HttpError(404, "not_found")
-      await q("DELETE FROM device_enrollment WHERE approved_by=$1", [input.id])
+      await revokeDevice(q, userId, input.id)
       return { ok: true }
     }
     const device = await pending(q, userId, input.id)
@@ -226,8 +312,12 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
       if (device.session !== session) throw new HttpError(403, "forbidden")
       if (input.action === "finish") return finish(q, device, input)
       if (!device.approvedBy || !device.transfer) throw new HttpError(409, "waiting")
-      const approver = await trusted(q, userId, device.approvedBy)
-      return { transfer: device.transfer, signingKey: approver.signingKey }
+      await trusted(q, userId, device.approvedBy)
+      const [account] = await q(
+        `SELECT public_key AS "recoveryKey" FROM device_recovery WHERE user_id=$1`,
+        [userId],
+      )
+      return account
     }
     const actor = await trusted(q, userId, current)
     if (device.approvedBy || device.session === session) throw new HttpError(409, "expired")
@@ -236,11 +326,11 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
       return { id, userId, label, publicKey, signingKey, fingerprint, signingFingerprint }
     }
     await verify(device, actor.signingKey, input.signature, "approve")
-    await q("UPDATE device_enrollment SET approved_by=$2,transfer=$3 WHERE id=$1", [
-      device.id,
-      current,
-      input.transfer,
-    ])
+    if (input.fingerprint !== actor.fingerprint) throw new HttpError(409, "expired")
+    await q(
+      "UPDATE device_enrollment SET approved_by=$2,transfer=$3,approved_fingerprint=$4 WHERE id=$1",
+      [device.id, current, input.transfer, actor.fingerprint],
+    )
     return { ok: true }
   })
 }

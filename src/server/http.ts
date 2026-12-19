@@ -38,7 +38,7 @@ export function publicRoute(handler: Handler) {
       }
       const result = await handler(req, await context.params)
       const response = result instanceof Response ? result : Response.json(result ?? { ok: true })
-      response.headers.set("Cache-Control", "private, no-store")
+      response.headers.set("Cache-Control", "private, no-store, no-transform")
       return response
     } catch (error) {
       if (error instanceof ZodError) return Response.json({ error: "invalid_input" }, { status: 400 })

@@ -31,6 +31,7 @@ import {
 const Scanner = dynamic(() => import("./scanner"), { ssr: false })
 type Confirmation =
   | { kind: "remove"; device: DeviceInfo }
+  | { kind: "recoverAndRevoke"; device: DeviceInfo }
   | { kind: "approve"; device: Enrollment }
   | { kind: "reset" | "replace" }
 type Step = "start" | "code" | "pair" | "recover" | "scan"
@@ -73,6 +74,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   const [draft, setDraft] = useState<Draft>()
   const [label, setLabel] = useState(t("defaultLabel"))
   const [code, setCode] = useState("")
+  const [revokeId, setRevokeId] = useState("")
   const [saved, setSaved] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [pairCode, setPairCode] = useState("")
@@ -80,6 +82,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   const [missing, setMissing] = useState(false)
   const trusted = !!state.current && !missing
   const full = state.devices.length >= 3
+  const replacement = full ? state.devices.find((device) => device.id === revokeId) : undefined
   const formatDate = (date: string) =>
     new Date(date).toLocaleString(locale, {
       dateStyle: "medium",
@@ -91,6 +94,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
     setStep("start")
     setError("")
     setCode("")
+    setRevokeId("")
     setPairCode("")
     setSaved(false)
     setDraft(undefined)
@@ -120,6 +124,8 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
         "tooEarly",
         "invalid_passkey",
         "invalidProof",
+        "rotateNeeded",
+        "identityRequired",
         "badPair",
         "device_required",
       ]
@@ -164,7 +170,12 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
     if (!password) throw new Error("reauth")
     if (action.kind === "approve")
       await (await import("@/shared/crypto")).approve(action.device, password)
-    else if (action.kind === "replace") {
+    else if (action.kind === "recoverAndRevoke") {
+      if (!draft || replacement?.id !== action.device.id) throw new Error("expired")
+      await (await import("@/shared/crypto")).recover(draft, code, { id: action.device.id, password })
+      location.replace("/")
+      return
+    } else if (action.kind === "replace") {
       if (!draft || !saved) throw new Error("expired")
       await (await import("@/shared/crypto")).initialize(draft, code, password)
       location.replace("/")
@@ -302,18 +313,16 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
           {step === "start" && !trusted && (
             <>
               {missing && <p className="text-warning">{t("missingVault")}</p>}
-              {(!full || state.canReset) && (
-                <Field>
-                  <Label htmlFor="device-label">{t("label")}</Label>
-                  <Input
-                    id="device-label"
-                    autoComplete="off"
-                    maxLength={64}
-                    value={label}
-                    onChange={(event) => setLabel(event.target.value)}
-                  />
-                </Field>
-              )}
+              <Field>
+                <Label htmlFor="device-label">{t("label")}</Label>
+                <Input
+                  id="device-label"
+                  autoComplete="off"
+                  maxLength={64}
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              </Field>
               {state.first ? (
                 <Button disabled={!label.trim()} onClick={() => setup("code")} className="w-full">
                   <KeyRound aria-hidden="true" />
@@ -321,24 +330,20 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
                 </Button>
               ) : (
                 <>
-                  {full ? (
-                    <p>{t("limit")}</p>
-                  ) : (
-                    <div className="flex flex-col gap-3">
+                  <div className="flex flex-col gap-3">
+                    {full ? (
+                      <p>{t("limit")}</p>
+                    ) : (
                       <Button disabled={!label.trim()} onClick={() => setup("pair")}>
                         <QrCode aria-hidden="true" />
                         {t("byQR")}
                       </Button>
-                      <Button
-                        disabled={!label.trim()}
-                        variant="outline"
-                        onClick={() => setup("recover")}
-                      >
-                        <KeyRound aria-hidden="true" />
-                        {t("byCode")}
-                      </Button>
-                    </div>
-                  )}
+                    )}
+                    <Button disabled={!label.trim()} variant="outline" onClick={() => setup("recover")}>
+                      <KeyRound aria-hidden="true" />
+                      {t("byCode")}
+                    </Button>
+                  </div>
                   {state.canReset && (
                     <Button variant="destructive" disabled={!label.trim()} onClick={() => setup("code")}>
                       {t("replace")}
@@ -398,14 +403,40 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
                   onChange={(event) => setCode(event.target.value)}
                 />
               </Field>
+              {full && (
+                <fieldset className="min-w-0 space-y-3">
+                  <legend>{t("chooseDevice")}</legend>
+                  {state.devices.map((device) => (
+                    <Label key={device.id} className="min-h-11 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="revoke-device"
+                        className="size-5 shrink-0 accent-primary"
+                        checked={revokeId === device.id}
+                        onChange={() => setRevokeId(device.id)}
+                      />
+                      <span className="wrap-anywhere">
+                        {device.label} · <code>{device.signingFingerprint.slice(0, 8)}</code>
+                        <span className="block text-sm text-muted-foreground">
+                          {t("last", { date: formatDate(device.lastSeenAt) })}
+                        </span>
+                      </span>
+                    </Label>
+                  ))}
+                </fieldset>
+              )}
               <Button
-                disabled={!code.trim()}
-                onClick={() =>
-                  run(async () => {
+                disabled={!code.trim() || (full && !replacement)}
+                onClick={() => {
+                  if (replacement) {
+                    setConfirmation({ kind: "recoverAndRevoke", device: replacement })
+                    return
+                  }
+                  void run(async () => {
                     await (await import("@/shared/crypto")).recover(draft, code)
                     location.replace("/")
                   })
-                }
+                }}
               >
                 {t("recover")}
               </Button>
