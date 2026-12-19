@@ -1,0 +1,23 @@
+import { z } from "zod"
+import { authorize, type Actor } from "../access.ts"
+import { config } from "../config.ts"
+import type { query } from "../db.ts"
+import { HttpError } from "../errors.ts"
+
+export async function lockCase(
+  q: typeof query,
+  actor: Actor,
+  id: string,
+  action: "read" | "edit" | "manage",
+  restore = false,
+) {
+  const [record] = await q<{ deleted: boolean }>(
+    `SELECT deleted_at IS NOT NULL AS deleted FROM cases
+     WHERE id=$1 AND EXISTS (SELECT 1 FROM members WHERE case_id=$1 AND user_id=$2)
+       AND (deleted_at IS NULL OR deleted_at > clock_timestamp() - interval '1 day' * $3)
+     FOR UPDATE`,
+    [z.uuid().parse(id), actor.id, config.trashDays],
+  )
+  if (!record || record.deleted !== restore) throw new HttpError(404, "not_found")
+  return authorize(actor, id, action, q)
+}

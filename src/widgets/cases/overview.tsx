@@ -1,0 +1,195 @@
+"use client"
+
+import Link from "next/link"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { useTranslations } from "next-intl"
+import { ExternalLink, LockKeyhole, RefreshCw } from "lucide-react"
+import { toast } from "sonner"
+import type { CaseItem } from "@/entities/case"
+import { syncCase, useInvalidation, useParties } from "@/features/cases"
+import { api } from "@/shared/api"
+import { Badge, Button, Card } from "@/shared/ui"
+import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
+
+type History = {
+  history: { date: string; stage: string }[]
+  decisions: { id: string; date: string; url: string }[]
+}
+
+function Registry({ item }: { item: CaseItem }) {
+  const t = useTranslations("cases")
+  const refresh = useInvalidation()
+  const data = useQuery({
+    queryKey: ["registry", "cases", item.id],
+    queryFn: ({ signal }) => api<History>(`/api/registry/cases/${item.id}`, { signal }),
+  })
+  const sync = useMutation({
+    mutationFn: () => syncCase(item.id),
+    onSuccess(result) {
+      if (result.matched) toast.success(t(result.updated ? "synced" : "unchanged"))
+      void refresh("cases", "calendar", "registry")
+    },
+  })
+  return (
+    <>
+      <Card className="space-y-3 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-heading text-xl font-semibold text-primary">{t("registry")}</h2>
+          <Badge variant={item.tracking ? "success" : "secondary"}>
+            {t(item.tracking ? "tracking" : "notTracking")}
+          </Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {item.registryAt ? (
+            <>
+              {t("sourceDate")}: <CaseTime date={item.registryAt} />
+            </>
+          ) : (
+            t("notSynced")
+          )}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
+            <RefreshCw className={sync.isPending ? "animate-spin" : ""} />
+            {t(sync.isPending ? "working" : "sync")}
+          </Button>
+          <Button variant="ghost" asChild>
+            <Link href="/registry">{t("sources")}</Link>
+          </Button>
+        </div>
+        {sync.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("registryError")}
+          </p>
+        )}
+        {sync.data && !sync.data.matched && (
+          <output className="block text-sm text-warning">
+            {t(sync.data.ambiguous ? "ambiguous" : "unmatched")}
+          </output>
+        )}
+      </Card>
+      {data.isError ? (
+        <LoadError retry={() => data.refetch()} />
+      ) : !data.data ? (
+        <CaseLoading />
+      ) : (
+        <>
+          <Card className="space-y-3 sm:p-5">
+            <h2 className="font-heading text-xl font-semibold text-primary">{t("decisions")}</h2>
+            {data.data.decisions.length ? (
+              <ul className="max-h-80 divide-y overflow-y-auto">
+                {data.data.decisions.map((decision) => (
+                  <li key={decision.id}>
+                    <a
+                      className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 text-sm text-primary hover:underline"
+                      href={decision.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        № {decision.id}
+                        <ExternalLink className="size-3.5" />
+                      </span>
+                      <CaseTime date={decision.date} dayOnly />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("noDecisions")}</p>
+            )}
+          </Card>
+          <Card className="space-y-3 sm:p-5">
+            <h2 className="font-heading text-xl font-semibold text-primary">{t("history")}</h2>
+            {data.data.history.length ? (
+              <ol className="max-h-80 divide-y overflow-y-auto">
+                {data.data.history.map((event) => (
+                  <li
+                    key={`${event.date}-${event.stage}`}
+                    className="space-y-1 py-3 text-sm wrap-anywhere"
+                  >
+                    <span className="text-muted-foreground">
+                      <CaseTime date={event.date} dayOnly />
+                    </span>
+                    <p>{event.stage}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("noHistory")}</p>
+            )}
+          </Card>
+        </>
+      )}
+    </>
+  )
+}
+
+export function CaseOverview({ item }: { item: CaseItem }) {
+  const t = useTranslations("cases")
+  const text = useParties(item)
+  const lawyer = item.role !== "client"
+  const fields = lawyer
+    ? (["court", "proceeding", "judge", "category", "stage", "leadName"] as const)
+    : (["court", "leadName"] as const)
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <Card className="space-y-3 sm:p-5 lg:col-start-2 lg:row-start-1">
+        <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
+        <NextEvent item={item} />
+        <Button variant="outline" asChild>
+          <Link href={`/cases/${item.id}?tab=events`} scroll={false}>
+            {t("allEvents")}
+          </Link>
+        </Button>
+      </Card>
+      <div className="grid min-w-0 gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <Card className="space-y-4 sm:p-5">
+          <h2 className="font-heading text-xl font-semibold text-primary">{t("details")}</h2>
+          <dl className="divide-y">
+            {fields.map((key) => (
+              <div
+                key={key}
+                className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(7rem,1fr)_2fr] sm:gap-4"
+              >
+                <dt className="text-sm text-muted-foreground">{t(key)}</dt>
+                <dd className="wrap-anywhere">
+                  {item[key] || <span className="text-sm text-muted-foreground">{t("missing")}</span>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {item.tags.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {item.tags.map((tag) => (
+                <Badge key={tag} variant="secondary">
+                  #{tag}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </Card>
+        {lawyer && (
+          <Card className="space-y-3 sm:p-5">
+            <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
+              <LockKeyhole className="size-4" />
+              {t("parties")}
+            </h2>
+            {text ? (
+              <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t(text === null ? "lockedEdit" : text === undefined ? "opening" : "missing")}
+              </p>
+            )}
+          </Card>
+        )}
+      </div>
+      {lawyer && (
+        <div className="grid min-w-0 gap-4 lg:col-start-2 lg:row-start-2">
+          <Registry item={item} />
+        </div>
+      )}
+    </div>
+  )
+}

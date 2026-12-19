@@ -1,0 +1,193 @@
+import { z } from "zod"
+import type { Member } from "../../entities/case/index.ts"
+import { authorize, type Actor } from "../access.ts"
+import { transaction, type query } from "../db.ts"
+import { HttpError } from "../errors.ts"
+import { trustedDevice } from "./devices.ts"
+import { lockCase } from "./lock.ts"
+
+const member = z.strictObject({
+  userId: z
+    .string()
+    .min(1)
+    .max(256)
+    .refine((value) => !value.includes("\0")),
+})
+const decision = member.extend({
+  role: z.enum(["lawyer", "client"]),
+  requestUpdatedAt: z.iso.datetime({ offset: true }),
+})
+const command = z.discriminatedUnion("action", [
+  decision.extend({
+    action: z.literal("approve"),
+    fingerprints: z.array(z.string().min(1).max(128)).min(1).max(3),
+  }),
+  decision.extend({ action: z.literal("reject") }),
+  member.extend({ action: z.enum(["revoke", "transfer", "leave"]) }),
+])
+
+export async function listMembers(actor: Actor, id: string) {
+  return transaction(async (q) => {
+    const role = await authorize(actor, z.uuid().parse(id), "read", q)
+    const items = await q<Member>(
+      `WITH visible AS (
+         SELECT user_id, role, 'active' AS status, NULL::timestamptz AS request_at FROM members
+         WHERE case_id=$1 AND ($2 <> 'client' OR role <> 'client' OR user_id=$3)
+         UNION ALL
+         SELECT user_id, role, status, updated_at FROM case_requests
+         WHERE case_id=$1 AND status='pending' AND $2='lead'
+       )
+       SELECT v.user_id AS "userId", u.name, v.role, v.status, to_json(v.request_at) AS "requestUpdatedAt",
+         ARRAY(SELECT fingerprint FROM devices d WHERE d.user_id=v.user_id
+           AND ${trustedDevice} ORDER BY fingerprint) AS fingerprints
+       FROM visible v JOIN "user" u ON u.id=v.user_id
+       ORDER BY v.status DESC, (v.role='lead') DESC, (v.role='lawyer') DESC, u.name, v.user_id`,
+      [id, role, actor.id],
+    )
+    return { items }
+  })
+}
+
+const pendingRequest = `case_id=$1 AND user_id=$2 AND status='pending' AND role=$3 AND updated_at=$4::timestamptz`
+
+async function approve(
+  q: typeof query,
+  id: string,
+  input: Extract<z.infer<typeof command>, { action: "approve" }>,
+) {
+  const { userId, fingerprints, role, requestUpdatedAt } = input
+  const [request] = await q(`DELETE FROM case_requests WHERE ${pendingRequest} RETURNING user_id`, [
+    id,
+    userId,
+    role,
+    requestUpdatedAt,
+  ])
+  if (!request) throw new HttpError(409, "request_changed")
+  const [user] = await q(`SELECT id FROM "user" WHERE id=$1 FOR UPDATE`, [userId])
+  if (!user) throw new HttpError(404, "not_found")
+  const devices = await q<{ fingerprint: string; trusted: boolean }>(
+    `SELECT fingerprint, (${trustedDevice}) AS trusted FROM devices d
+     WHERE d.user_id=$1 AND d.revoked_at IS NULL ORDER BY d.id FOR SHARE`,
+    [userId],
+  )
+  const actual = devices.filter((device) => device.trusted).map((device) => device.fingerprint)
+  if (
+    !actual.length ||
+    actual.length !== fingerprints.length ||
+    actual.some((key) => !fingerprints.includes(key))
+  ) {
+    throw new HttpError(409, "fingerprints_changed")
+  }
+  await q("INSERT INTO members(case_id,user_id,role,joined_at) VALUES ($1,$2,$3,clock_timestamp())", [
+    id,
+    userId,
+    role,
+  ])
+  if (role === "lawyer") await q(`UPDATE "user" SET lawyer=true WHERE id=$1`, [userId])
+  await q(`INSERT INTO notifications(user_id,case_id,kind,href) VALUES ($1,$2,'approved',$3)`, [
+    userId,
+    id,
+    `/cases/${id}`,
+  ])
+}
+
+async function reject(
+  q: typeof query,
+  id: string,
+  { userId, role, requestUpdatedAt }: z.infer<typeof decision>,
+) {
+  const [request] = await q(
+    `UPDATE case_requests SET status='rejected', updated_at=clock_timestamp()
+     WHERE ${pendingRequest} RETURNING user_id`,
+    [id, userId, role, requestUpdatedAt],
+  )
+  if (!request) throw new HttpError(409, "request_changed")
+  await q(`INSERT INTO notifications(user_id,kind,href) VALUES ($1,'rejected','/cases')`, [userId])
+}
+
+async function revoke(q: typeof query, id: string, userId: string) {
+  const [removed] = await q<{ role: string }>(
+    `DELETE FROM members WHERE case_id=$1 AND user_id=$2 AND role <> 'lead' RETURNING role`,
+    [id, userId],
+  )
+  if (!removed) throw new HttpError(409, "not_removable")
+  await q(
+    `INSERT INTO case_requests (case_id,user_id,role,status,number,lead_name)
+     SELECT c.id,$2,$3,'revoked',c.number,u.name FROM cases c
+     JOIN members m ON m.case_id=c.id AND m.role='lead' JOIN "user" u ON u.id=m.user_id
+     WHERE c.id=$1`,
+    [id, userId, removed.role],
+  )
+  await q(
+    `INSERT INTO notifications(user_id,case_id,kind,href,urgent) VALUES ($1,$2,'revoked','/cases',true)`,
+    [userId, id],
+  )
+}
+
+async function transfer(q: typeof query, id: string, actor: Actor, userId: string) {
+  const [target] = await q(
+    `SELECT u.id FROM "user" u JOIN members m ON m.user_id=u.id
+     WHERE m.case_id=$1 AND m.user_id=$2 AND m.role='lawyer' FOR SHARE OF u`,
+    [id, userId],
+  )
+  if (!target) throw new HttpError(409, "not_lawyer")
+  const [missing] = await q(
+    `SELECT 1 FROM materials m WHERE m.case_id=$1
+       AND NOT ((CASE WHEN m.shared_cipher IS NOT NULL THEN m.shared_device_ids ELSE m.device_ids END)
+         && ARRAY(
+           SELECT d.id FROM devices d WHERE d.user_id=$2 AND ((${trustedDevice}) OR EXISTS (
+             SELECT 1 FROM device_keys k WHERE k.device_id=d.id AND k.slot<=d.key_slot
+           ))
+         ))
+     LIMIT 1`,
+    [id, userId],
+  )
+  if (missing) throw new HttpError(409, "history_pending")
+  await q(`UPDATE members SET role='lawyer' WHERE case_id=$1 AND user_id=$2 AND role='lead'`, [
+    id,
+    actor.id,
+  ])
+  const [promoted] = await q(
+    `UPDATE members SET role='lead' WHERE case_id=$1 AND user_id=$2 AND role='lawyer' RETURNING user_id`,
+    [id, userId],
+  )
+  if (!promoted) throw new HttpError(409, "not_lawyer")
+  await q("DELETE FROM case_invites WHERE case_id=$1", [id])
+  await q(
+    `UPDATE case_requests SET lead_name=(SELECT name FROM "user" WHERE id=$2)
+     WHERE case_id=$1 AND status='pending'`,
+    [id, userId],
+  )
+  await q(`INSERT INTO notifications(user_id,case_id,kind,href) VALUES ($1,$2,'transfer',$3)`, [
+    userId,
+    id,
+    `/cases/${id}`,
+  ])
+}
+
+export async function changeMember(actor: Actor, id: string, data: unknown) {
+  const input = command.parse(data)
+  const { action, userId } = input
+  if ((action === "leave") !== (actor.id === userId)) throw new HttpError(403, "forbidden")
+  return transaction(async (q) => {
+    const role = await lockCase(q, actor, id, action === "leave" ? "read" : "manage")
+    if (action === "leave" && role === "lead") throw new HttpError(409, "transfer_required")
+    switch (action) {
+      case "approve":
+        await approve(q, id, input)
+        break
+      case "reject":
+        await reject(q, id, input)
+        break
+      case "transfer":
+        await transfer(q, id, actor, userId)
+        break
+      case "leave":
+      case "revoke":
+        await revoke(q, id, userId)
+        break
+    }
+    if (action !== "reject") await q("UPDATE cases SET updated_at=clock_timestamp() WHERE id=$1", [id])
+    return { ok: true }
+  })
+}

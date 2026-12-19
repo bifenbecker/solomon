@@ -1,0 +1,146 @@
+"use client"
+
+import { useState } from "react"
+import dynamic from "next/dynamic"
+import { useLocale, useTranslations } from "next-intl"
+import { Check, Copy, Link2, UserPlus } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { post } from "@/shared/api"
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  Input,
+} from "@/shared/ui"
+
+const QR = dynamic(() => import("qrcode.react").then((mod) => mod.QRCodeSVG), { ssr: false })
+
+export function InviteMember({ caseId }: { caseId: string }) {
+  const t = useTranslations("cases")
+  const locale = useLocale()
+  const [role, setRole] = useState<"lawyer" | "client">("client")
+  const [copied, setCopied] = useState("")
+  const invite = useMutation({
+    mutationFn: () => post<{ code: string; expiresAt: string }>("/api/invites", { caseId, role }),
+    gcTime: 0,
+  })
+  const link = invite.data ? `${location.origin}/invite#${invite.data.code}` : ""
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(value)
+      toast.success(t("copied"))
+    } catch {
+      toast.error(t("copyError"))
+    }
+  }
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (!open) {
+          invite.reset()
+          setCopied("")
+          setRole("client")
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button>
+          <UserPlus />
+          {t("invite")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("invite")}</DialogTitle>
+          <DialogDescription>{t("inviteHelp")}</DialogDescription>
+        </DialogHeader>
+        {invite.data ? (
+          <>
+            <div className="flex flex-col items-center gap-2 text-center">
+              <p className="font-semibold text-primary">{t(role)}</p>
+              <QR value={link} marginSize={4} size={188} title={t("inviteLink")} />
+              <p className="text-sm text-muted-foreground">
+                {t("expires", {
+                  date: new Date(invite.data.expiresAt).toLocaleString(locale, {
+                    timeZone: "Europe/Kyiv",
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }),
+                })}
+              </p>
+            </div>
+            {(
+              [
+                ["inviteLink", link],
+                ["code", invite.data.code],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="space-y-2">
+                <label className="text-sm font-medium" htmlFor={label}>
+                  {t(label)}
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    id={label}
+                    readOnly
+                    value={value}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    aria-label={`${t("copy")}: ${t(label)}`}
+                    variant="outline"
+                    size="icon"
+                    onClick={() => copy(value)}
+                  >
+                    {copied === value ? <Check /> : <Copy />}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </>
+        ) : (
+          <>
+            <fieldset className="space-y-2" disabled={invite.isPending}>
+              <legend className="mb-1 text-sm font-medium">{t("role")}</legend>
+              {(["client", "lawyer"] as const).map((value) => (
+                <label
+                  key={value}
+                  className="flex cursor-pointer items-start gap-3 rounded-xl border p-4 has-checked:border-primary has-checked:bg-muted"
+                >
+                  <input
+                    type="radio"
+                    name="role"
+                    className="mt-1 size-4 shrink-0 accent-primary"
+                    checked={role === value}
+                    onChange={() => setRole(value)}
+                  />
+                  <span className="font-medium text-primary">
+                    {t(value)}
+                    <span className="mt-1 block text-sm font-normal text-muted-foreground">
+                      {t(value === "client" ? "clientHelp" : "lawyerHelp")}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {invite.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {t("actionError")}
+              </p>
+            )}
+            <Button disabled={invite.isPending} onClick={() => invite.mutate()}>
+              <Link2 />
+              {invite.isPending ? t("working") : t("generate")}
+            </Button>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,181 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import Link from "next/link"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useLocale, useTranslations } from "next-intl"
+import { ArrowRight } from "lucide-react"
+import { api, post } from "@/shared/api"
+import { Brand, Button, Card, Field, Input, Label, Skeleton } from "@/shared/ui"
+
+type Preview = { number: string; leadName: string; role: "lawyer" | "client"; expiresAt: string }
+const key = "solomon-invite"
+
+export function InvitePage() {
+  const t = useTranslations("cases")
+  const locale = useLocale()
+  const router = useRouter()
+  const client = useQueryClient()
+  const [code, setCode] = useState<string>()
+  const initialized = useRef(false)
+  const me = useQuery({
+    queryKey: ["invite", "actor"],
+    queryFn: () => api<{ actor: { name: string } | null; deviceRequired?: boolean }>("/api/me"),
+    retry: false,
+    gcTime: 0,
+  })
+  const preview = useMutation({
+    mutationFn: (value: string) => post<Preview>("/api/invites/preview", { code: value }),
+    gcTime: 0,
+  })
+  const { mutate: verify } = preview
+  const accept = useMutation({
+    mutationFn: () => post("/api/invites/accept", { code }),
+    onSuccess() {
+      sessionStorage.removeItem(key)
+      void client.invalidateQueries({ queryKey: ["members"] })
+      router.replace("/cases")
+    },
+    gcTime: 0,
+  })
+  useEffect(() => {
+    if (initialized.current) return
+    initialized.current = true
+    const hash = location.hash.slice(1)
+    if (hash) history.replaceState(history.state, "", location.pathname)
+    const initial = hash || sessionStorage.getItem(key) || ""
+    if (hash) sessionStorage.removeItem(key)
+    setCode(initial)
+    if (initial) verify(initial)
+  }, [verify])
+  useEffect(() => {
+    if (preview.data && code) sessionStorage.setItem(key, code)
+    if (preview.isError) sessionStorage.removeItem(key)
+  }, [code, preview.data, preview.isError])
+  function reset() {
+    sessionStorage.removeItem(key)
+    preview.reset()
+    accept.reset()
+    setCode("")
+  }
+  return (
+    <main className="grid min-h-dvh place-items-center px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <Card className="w-full max-w-md space-y-5 sm:p-7">
+        <Brand />
+        <h1 className="font-heading text-3xl font-semibold text-primary">{t("invitation")}</h1>
+        {code === undefined || preview.isPending || me.isPending ? (
+          <Skeleton className="h-36" />
+        ) : me.isError ? (
+          <>
+            <p role="alert">{t("loadError")}</p>
+            <Button onClick={() => me.refetch()}>{t("retry")}</Button>
+          </>
+        ) : preview.data ? (
+          <>
+            <div className="space-y-2 rounded-xl bg-muted p-4 wrap-anywhere">
+              <p className="text-lg font-semibold text-primary">№ {preview.data.number}</p>
+              <p>
+                {t("lead")}: {preview.data.leadName}
+              </p>
+              <p>
+                {t("role")}: {t(preview.data.role)}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t("expires", {
+                  date: new Date(preview.data.expiresAt).toLocaleString(locale, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                    timeZone: "Europe/Kyiv",
+                  }),
+                })}
+              </p>
+            </div>
+            <p className="text-sm text-muted-foreground">{t("acceptHelp")}</p>
+            <div className="grid gap-2">
+              {me.data.actor ? (
+                <>
+                  <p className="mb-1 text-sm wrap-anywhere">
+                    {t("account", { name: me.data.actor.name })}
+                  </p>
+                  {accept.isError && (
+                    <p className="text-sm text-destructive" role="alert">
+                      {t("acceptError")}
+                    </p>
+                  )}
+                  <Button
+                    disabled={accept.isPending || accept.isSuccess}
+                    onClick={() => accept.mutate()}
+                  >
+                    {accept.isPending ? t("working") : t("accept")}
+                    <ArrowRight />
+                  </Button>
+                </>
+              ) : me.data.deviceRequired ? (
+                <Button asChild>
+                  <Link href="/devices">{t("trustDevice")}</Link>
+                </Button>
+              ) : (
+                <>
+                  <Button asChild>
+                    <Link href="/register?invite=1">{t("register")}</Link>
+                  </Button>
+                  <Button asChild variant="outline">
+                    <Link href="/login">{t("login")}</Link>
+                  </Button>
+                </>
+              )}
+              <Button variant="ghost" disabled={accept.isPending} onClick={reset}>
+                {t("differentCode")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const value =
+                String(new FormData(event.currentTarget).get("code") || "")
+                  .trim()
+                  .split("#")
+                  .pop() || ""
+              setCode(value)
+              verify(value)
+            }}
+          >
+            <Field>
+              <Label htmlFor="code">{t("code")}</Label>
+              <Input
+                id="code"
+                name="code"
+                required
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                maxLength={512}
+                aria-invalid={preview.isError}
+              />
+              {preview.isError && (
+                <p className="text-sm text-destructive" role="alert">
+                  {t("previewError")}
+                </p>
+              )}
+            </Field>
+            <Button>
+              {t("checkInvite")}
+              <ArrowRight />
+            </Button>
+          </form>
+        )}
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4"
+          href={me.data?.actor ? "/cases" : "/login"}
+          onClick={reset}
+        >
+          {me.data?.actor ? t("back") : t("toLogin")}
+        </Link>
+      </Card>
+    </main>
+  )
+}
