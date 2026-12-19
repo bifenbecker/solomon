@@ -52,6 +52,10 @@ export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: 
       if (reason instanceof Error && reason.message === "recipients_changed") {
         setError(t("changed"))
         void keys.refetch()
+      } else if (reason instanceof Error && reason.message === "storage_limit") {
+        setError(t("storageLimit"))
+      } else if (reason instanceof Error && reason.message === "rate_limit") {
+        setError(t("rateLimit"))
       } else {
         setError(t("sendError"))
       }
