@@ -1,5 +1,8 @@
 {
   "plugins": ["typescript", "react", "jsx-a11y"],
   "categories": { "correctness": "error" },
+  "overrides": [
+    { "files": ["src/widgets/cases/rows.tsx"], "rules": { "react/incompatible-library": "off" } }
+  ],
   "ignorePatterns": [".next/**", "node_modules/**", "next-env.d.ts"]
 }

@@ -1,0 +1,69 @@
+"use client"
+
+import { useQuery } from "@tanstack/react-query"
+import { useTranslations } from "next-intl"
+import { ChevronRight, MailOpen } from "lucide-react"
+import Link from "next/link"
+import { api } from "@/shared/api"
+import { useActor } from "@/shared/session"
+import { Badge, Button, Card } from "@/shared/ui"
+import { LoadError } from "./common"
+
+type Request = {
+  caseId: string
+  number: string
+  userId: string
+  name: string
+  leadName: string
+  role: "lawyer" | "client"
+  status: "pending" | "rejected" | "revoked"
+  incoming: boolean
+}
+
+export function Invitations() {
+  const t = useTranslations("cases")
+  const actor = useActor()
+  const invites = useQuery({
+    queryKey: ["members", "invitations", actor.id],
+    queryFn: () => api<{ items: Request[] }>("/api/invites"),
+    gcTime: 0,
+  })
+  if (invites.isError) return <LoadError retry={() => invites.refetch()} message={t("requestsError")} />
+  if (!invites.data?.items.length) return null
+  return (
+    <Card className="space-y-2">
+      <h2 className="flex items-center gap-2 font-semibold text-primary">
+        <MailOpen className="size-5" />
+        {t("invitations")}
+      </h2>
+      <ul className="max-h-60 divide-y overflow-y-auto">
+        {invites.data.items.map((request) => (
+          <li
+            key={`${request.caseId}-${request.userId}-${request.incoming}`}
+            className="flex flex-wrap items-center justify-between gap-2 py-2"
+          >
+            <div className="min-w-0 flex-1 basis-44 text-sm wrap-anywhere">
+              <strong className="font-semibold text-primary">№ {request.number}</strong> ·{" "}
+              {t(request.role)}
+              <p className="mt-1 text-muted-foreground">
+                {request.incoming ? request.name : `${t("lead")}: ${request.leadName}`}
+              </p>
+            </div>
+            {request.incoming ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/cases/${request.caseId}?tab=members`}>
+                  {t("review")}
+                  <ChevronRight />
+                </Link>
+              </Button>
+            ) : (
+              <Badge variant={request.status === "pending" ? "warning" : "secondary"}>
+                {t(request.status)}
+              </Badge>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}

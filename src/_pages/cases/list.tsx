@@ -1,0 +1,284 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
+import type { VirtualItem } from "@tanstack/react-virtual"
+import { useTranslations } from "next-intl"
+import { ArrowDownUp, FolderOpen, MailPlus, Plus, Search, X } from "lucide-react"
+import { useActor } from "@/shared/session"
+import { api } from "@/shared/api"
+import {
+  Button,
+  Card,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/ui"
+import { cn } from "@/shared/lib/utils"
+import type { CaseItem } from "@/entities/case"
+import { isNumber, usePartySearch } from "@/features/cases"
+import {
+  CaseFilters,
+  CaseLoading,
+  CaseRows,
+  CourtSuggestions,
+  Invitations,
+  LoadError,
+  resetFilters,
+  type Filters,
+} from "@/widgets/cases"
+
+type Scope = "active" | "archive" | "trash"
+type View = {
+  text: string
+  scope: Scope
+  sort: string
+  filters: Filters
+  offset: number
+  measurements?: VirtualItem[]
+}
+type Page = { items: CaseItem[]; nextCursor: string | null }
+
+export function CasesPage({ initialNumber }: { initialNumber: string }) {
+  const t = useTranslations("cases")
+  const actor = useActor()
+  const client = useQueryClient()
+  const [view, setView] = useState<View>(() => {
+    const text =
+      client.getQueryData<string>(["case-search"]) ?? (isNumber(initialNumber) ? initialNumber : "")
+    const previous = client.getQueryData<View>(["case-view", actor.id])
+    return previous && (!text || text === previous.text)
+      ? previous
+      : { text, scope: "active", sort: "next", filters: resetFilters, offset: 0 }
+  })
+  const { text, scope, sort, filters } = view
+  const [search, setSearch] = useState(text.trim())
+  useEffect(() => {
+    client.removeQueries({ queryKey: ["case-search"] })
+    client.removeQueries({ queryKey: ["case-view", actor.id] })
+  }, [client, actor.id])
+  useEffect(() => {
+    const timeout = setTimeout(() => setSearch(text.trim()), 250)
+    return () => clearTimeout(timeout)
+  }, [text])
+  function update(patch: Partial<View>) {
+    setView((current) => ({ ...current, ...patch, offset: 0, measurements: undefined }))
+  }
+  const normalized = search.replace(/^№\s*/u, "")
+  const local = !!search && !isNumber(normalized)
+  const { tag, ...serverFilters } = filters
+  const query = new URLSearchParams({
+    scope,
+    sort,
+    ...serverFilters,
+    q: local ? "" : normalized,
+  }).toString()
+  const result = useInfiniteQuery({
+    queryKey: ["cases", "list", actor.id, query],
+    queryFn: ({ pageParam, signal }) =>
+      api<Page>(
+        `/api/cases?${query}&limit=30${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`,
+        { signal },
+      ),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.nextCursor,
+  })
+  const items = useMemo(() => {
+    const indexed = new Map<string, CaseItem>()
+    for (const page of result.data?.pages ?? []) {
+      for (const item of page.items) if (!tag || item.tags.includes(tag)) indexed.set(item.id, item)
+    }
+    return [...indexed.values()]
+  }, [result.data, tag])
+  const partyText = usePartySearch(items, local && !result.isRefetchError)
+  const term = search.toLocaleLowerCase()
+  const matches = local
+    ? items.filter((item) =>
+        [item.number, item.court, partyText(item)].some((value) =>
+          value?.toLocaleLowerCase().includes(term),
+        ),
+      )
+    : items
+  const decrypting = local && items.some((item) => partyText(item) === undefined)
+  const scanning = local || !!tag
+  const { hasNextPage, fetchNextPage, isFetching, isError } = result
+  useEffect(() => {
+    if (scanning && hasNextPage && !isFetching && !isError && !decrypting) void fetchNextPage()
+  }, [scanning, hasNextPage, isFetching, isError, fetchNextPage, decrypting])
+  const filtered = !!search || Object.values(filters).some(Boolean)
+  const searching = text.trim() !== search || decrypting || (scanning && hasNextPage && !isError)
+  return (
+    <section className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
+        <div className="flex gap-2">
+          <Button aria-label={t("code")} title={t("code")} variant="outline" size="icon" asChild>
+            <Link href="/invite">
+              <MailPlus />
+            </Link>
+          </Button>
+          {actor.lawyer && (
+            <Button asChild className="max-sm:px-3">
+              <Link href="/cases/new">
+                <Plus />
+                {t("add")}
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+      <Invitations />
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-40">
+            <Search className="pointer-events-none absolute top-3 left-3 size-5 text-muted-foreground" />
+            <Input
+              type="search"
+              value={text}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t(actor.lawyer ? "search" : "clientSearch")}
+              placeholder={t(actor.lawyer ? "search" : "clientSearch")}
+              className="px-10 [&::-webkit-search-cancel-button]:hidden"
+              onChange={(event) => update({ text: event.target.value })}
+            />
+            {text && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute top-0 right-0"
+                aria-label={t("clear")}
+                onClick={() => update({ text: "" })}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          <CaseFilters value={filters} onChange={(filters) => update({ filters })} />
+          <Select value={sort} onValueChange={(sort) => update({ sort })}>
+            <SelectTrigger
+              aria-label={t("sort")}
+              className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
+            >
+              <ArrowDownUp className="size-4 shrink-0" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["next", "updated", "number"].map((key) => (
+                <SelectItem key={key} value={key}>
+                  {t(`sortBy.${key}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {local && term.length >= 3 && !filters.court && scope !== "trash" && (
+          <CourtSuggestions
+            term={term}
+            onSelect={(court) => update({ text: "", filters: { ...filters, court } })}
+          />
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <fieldset className="flex min-w-0 flex-wrap gap-1" aria-label={t("scope")}>
+            {(["active", "archive", "trash"] as const).map((key) =>
+              key === "trash" && !actor.lawyer ? null : (
+                <button
+                  type="button"
+                  key={key}
+                  aria-pressed={key === scope}
+                  onClick={() => update({ scope: key })}
+                  className={cn(
+                    "min-h-11 rounded-lg px-3 text-sm font-medium transition-colors",
+                    key === scope
+                      ? "bg-primary text-primary-foreground"
+                      : "text-primary hover:bg-secondary",
+                  )}
+                >
+                  {t(`scopeName.${key}`)}
+                </button>
+              ),
+            )}
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-2">
+            {filtered && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => update({ filters: resetFilters, text: "" })}
+              >
+                <X />
+                {t("reset")}
+              </Button>
+            )}
+            <output className="text-sm text-muted-foreground">
+              {searching
+                ? t("searching")
+                : isFetching
+                  ? t("loading")
+                  : t("shown", { count: matches.length })}
+            </output>
+          </div>
+        </div>
+      </div>
+      {scope === "trash" && <p className="text-sm text-muted-foreground">{t("trashHelp")}</p>}
+      {local && items.some((item) => partyText(item) === null) && (
+        <output className="block text-sm text-warning">{t("partialSearch")}</output>
+      )}
+      {isError && (!result.isFetchNextPageError || !matches.length) ? (
+        <LoadError retry={() => result.refetch()} />
+      ) : result.isPending || ((!matches.length || !!view.offset) && searching) ? (
+        <CaseLoading />
+      ) : !matches.length ? (
+        <Card className="flex flex-col items-center gap-3 py-12 text-center">
+          <span className="rounded-full bg-secondary p-4 text-primary">
+            <FolderOpen className="size-7" />
+          </span>
+          <h2 className="font-heading text-xl font-semibold text-primary">
+            {filtered ? t("noMatches") : t(`empty.${scope}`)}
+          </h2>
+          <p className="max-w-sm text-sm text-muted-foreground">
+            {filtered
+              ? t("noMatchesHelp")
+              : scope === "active"
+                ? t(actor.lawyer ? "emptyHelp" : "clientEmpty")
+                : t(`emptyHelpScope.${scope}`)}
+          </p>
+          {filtered ? (
+            <Button variant="outline" onClick={() => update({ filters: resetFilters, text: "" })}>
+              {t("reset")}
+            </Button>
+          ) : (
+            scope === "active" && (
+              <Button variant="outline" asChild>
+                <Link href={actor.lawyer ? "/cases/new" : "/invite"}>
+                  {t(actor.lawyer ? "add" : "code")}
+                </Link>
+              </Button>
+            )
+          )}
+        </Card>
+      ) : (
+        <CaseRows
+          key={`${query}:${tag}`}
+          items={matches}
+          initialOffset={view.offset}
+          measurements={view.measurements}
+          onVisit={(offset, measurements) =>
+            client.setQueryData(["case-view", actor.id], { ...view, offset, measurements })
+          }
+          hasMore={hasNextPage}
+          loading={isFetching}
+          failed={result.isFetchNextPageError}
+          onMore={() => {
+            void fetchNextPage({ cancelRefetch: false })
+          }}
+          partyText={partyText}
+        />
+      )}
+    </section>
+  )
+}

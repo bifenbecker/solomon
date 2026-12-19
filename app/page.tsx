@@ -11,6 +11,9 @@ export default async function Page() {
     <main className="mx-auto max-w-xl space-y-5 p-5">
       <h1 className="text-3xl">{actor.name}</h1>
       <Button asChild>
+        <Link href="/cases">{t("cases")}</Link>
+      </Button>
+      <Button asChild>
         <Link href="/devices">{t("devices")}</Link>
       </Button>
       <AuthSettings />
