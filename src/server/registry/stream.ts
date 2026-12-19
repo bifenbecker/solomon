@@ -1,0 +1,292 @@
+import { pipeline } from "node:stream/promises"
+import { crc32 } from "node:zlib"
+import { parse } from "csv-parse"
+import unzipper, { type Entry } from "unzipper"
+import { numberKey } from "./match.ts"
+import { ImportFailure, registryConfig, request, type Source } from "./source.ts"
+
+const headers = {
+  hearings: "date judges case court_name court_room case_involved case_description",
+  stages:
+    "court_name case_number case_proc registration_date judge judges participants stage_date stage_name cause_result cause_dep type description",
+  documents:
+    "doc_id court_code judgment_code justice_kind category_code cause_num adjudication_date receipt_date judge doc_url status date_publ",
+}
+type Kind = keyof typeof headers
+export type Tracked = { numbers: Map<string, string[]>; documents: Set<string> }
+type Row = Record<string, string | string[] | null | boolean>
+const skippedPageBytes = 8192
+const skippedPageCount = 2048
+
+function clean(value: string) {
+  return value.trim().replace(/\s+/gu, " ").normalize("NFC")
+}
+
+function day(value: string) {
+  const date = value.slice(0, 10)
+  if (!/^[1-9]\d{3}-\d\d-\d\d$/.test(date)) return null
+  const parsed = new Date(date)
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().startsWith(date) ? date : null
+}
+
+function localDate(value: string) {
+  const match = /^(\d\d)\.(\d\d)\.(\d{4})/.exec(value.trim())
+  return match ? day(`${match[3]}-${match[2]}-${match[1]}`) : null
+}
+
+function extract(kind: Exclude<Kind, "documents">, c: string[]): Row | null {
+  const stage = kind === "stages"
+  const number = clean(c[stage ? 1 : 2])
+  const key = numberKey(number)
+  const court = clean(c[stage ? 0 : 3])
+  if (!/\d/.test(key) || number.length > 128 || !court || court.length > 300) return null
+  if (stage) {
+    const proceeding = clean(c[2])
+    if (proceeding.length > 200) return null
+    return {
+      key,
+      number,
+      court,
+      proceeding,
+      judge: (clean(c[4]) || clean(c[5])).slice(0, 500),
+      category: clean(c[11]).slice(0, 300),
+      stage: clean(c[8]).slice(0, 300),
+      changed_on: localDate(c[7]),
+    }
+  }
+  const date = localDate(c[0])
+  const time = /^\d\d\.\d\d\.\d{4} ([01]\d|2[0-3]):[0-5]\d$/.exec(c[0].trim())
+  if (!date || !time) return null
+  return {
+    key,
+    number,
+    court,
+    starts_at: `${date} ${time[0].slice(-5)}`,
+    judge: clean(c[1]).slice(0, 500),
+    room: clean(c[4]).slice(0, 150),
+  }
+}
+
+export async function ingest(
+  source: Source,
+  insert: (batch: string, withdrawals?: boolean) => Promise<void>,
+  progress: (percent: number) => Promise<void>,
+  tracked?: Tracked,
+  replay = false,
+) {
+  const signal = AbortSignal.timeout(registryConfig.REGISTRY_TIMEOUT_MINUTES * 60000)
+  const reader = await request(source.url, signal)
+  const limit = registryConfig.REGISTRY_EXPANDED_MB * 1048576
+  let downloaded = 0,
+    expanded = 0,
+    rows = 0,
+    rejected = 0,
+    lastUpdate = 0,
+    lastPercent = -1
+  let tail = Buffer.alloc(0)
+  const zip = source.name !== "hearings"
+  const skipped: Uint8Array[] = []
+  let needsReplay = false,
+    documentChecksum = 0
+
+  function decision(c: string[]): Row | null | undefined {
+    if (!tracked) throw new ImportFailure("format")
+    const document = c[0]
+    if (!/^\d{1,20}$/.test(document)) return null
+    const targets = tracked.numbers.get(numberKey(c[5]))
+    const known = tracked.documents.has(document)
+    const withdrawn = c[10] === "0"
+    if (!withdrawn && c[10] !== "1") return targets || known ? null : undefined
+    if (!known && !replay && !needsReplay) {
+      const id = Number(document)
+      const address = id >>> 3
+      const page = Math.floor(address / skippedPageBytes) % skippedPageCount
+      const byte = address % skippedPageBytes
+      const mask = 1 << (id & 7)
+      if (targets) {
+        if ((skipped[page]?.[byte] ?? 0) & mask) needsReplay = true
+      } else if (!withdrawn) {
+        const bits = (skipped[page] ??= new Uint8Array(skippedPageBytes))
+        bits[byte] |= mask
+      }
+    }
+    if (!targets && !known && !withdrawn) return
+    const published = c[11].trim()
+    if (!/^[\dT:Z +./-]{0,40}$/.test(published)) return null
+    if (!targets && !known) return { document, published }
+    const decided_on = withdrawn || !targets ? null : day(c[6])
+    if (targets && !withdrawn && !decided_on) return null
+    if (targets && !known) {
+      if (tracked.documents.size >= 1000000) throw new ImportFailure("limit")
+      tracked.documents.add(document)
+    }
+    return { document, decided_on, withdrawn: withdrawn || !targets, published, targets: targets ?? [] }
+  }
+  async function* download() {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        downloaded += value.byteLength
+        if (downloaded > source.size) throw new ImportFailure("limit")
+        if (zip) tail = Buffer.concat([tail, value.subarray(-22)]).subarray(-22)
+        const percent = Math.min(99, Math.floor((downloaded / source.size) * 100))
+        const elapsed = Date.now() - lastUpdate
+        if (elapsed >= 60000 || (elapsed >= 5000 && percent !== lastPercent)) {
+          await progress(percent)
+          lastUpdate = Date.now()
+          lastPercent = percent
+        }
+        yield Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+      }
+      if (downloaded !== source.size) throw new ImportFailure("incomplete")
+    } finally {
+      await reader.cancel().catch(() => undefined)
+    }
+  }
+
+  async function consume(stream: AsyncIterable<Buffer>, kind?: Kind, entry?: Entry) {
+    let size = 0,
+      checksum = 0
+    async function* checked() {
+      const decoder = new TextDecoder("utf-8", { fatal: true })
+      for await (const chunk of stream) {
+        size += chunk.length
+        expanded += chunk.length
+        if (expanded > limit) throw new ImportFailure("limit")
+        if (entry) checksum = crc32(chunk, checksum)
+        try {
+          decoder.decode(chunk, { stream: true })
+        } catch {
+          throw new ImportFailure("format")
+        }
+        yield chunk
+      }
+      try {
+        decoder.decode()
+      } catch {
+        throw new ImportFailure("format")
+      }
+      if (
+        entry &&
+        (checksum !== entry.vars.crc32 ||
+          size !== (entry.vars as Entry["vars"] & { uncompressedSize: number }).uncompressedSize)
+      ) {
+        throw new ImportFailure("incomplete")
+      }
+      if (kind === "documents") documentChecksum = checksum
+    }
+    if (!kind) {
+      for await (const chunk of checked()) if (chunk.length) signal.throwIfAborted()
+      return
+    }
+    const header = headers[kind].split(" ")
+    const parser = parse({
+      delimiter: "\t",
+      bom: true,
+      skip_empty_lines: true,
+      max_record_size: 262144,
+      relax_column_count: true,
+      relax_quotes: true,
+    })
+    let seen = false,
+      count = 0,
+      links = 0,
+      batchLinks = 0
+    const batch: Row[] = []
+    const withdrawals: Row[] = []
+    await pipeline(
+      checked(),
+      parser,
+      async (records: AsyncIterable<string[]>) => {
+        for await (const columns of records) {
+          if (!seen) {
+            if (columns.length !== header.length || !header.every((name, i) => columns[i] === name))
+              throw new ImportFailure("format")
+            seen = true
+            continue
+          }
+          count++
+          rows++
+          if (rows > 25000000) throw new ImportFailure("limit")
+          const row =
+            columns.length !== header.length
+              ? null
+              : kind === "documents"
+                ? decision(columns)
+                : extract(kind, columns)
+          if (row === undefined) continue
+          if (row === null || columns.some((value) => value.includes("\0"))) {
+            rejected++
+            continue
+          }
+          if (kind === "documents" && !row.targets) {
+            withdrawals.push(row)
+            if (withdrawals.length >= 2000) {
+              await insert(JSON.stringify(withdrawals), true)
+              withdrawals.length = 0
+            }
+            continue
+          }
+          if (Array.isArray(row.targets)) {
+            links += row.targets.length
+            batchLinks += row.targets.length
+            if (links > 500000) throw new ImportFailure("limit")
+          }
+          batch.push(row)
+          if (batch.length >= 2000 || batchLinks >= 10000) {
+            await insert(JSON.stringify(batch))
+            batch.length = 0
+            batchLinks = 0
+          }
+        }
+        if (batch.length) await insert(JSON.stringify(batch))
+        if (withdrawals.length) await insert(JSON.stringify(withdrawals), true)
+      },
+      { signal },
+    )
+    if (!count) throw new ImportFailure("incomplete")
+  }
+  if (!zip) await consume(download(), "hearings")
+  else {
+    const files = new Set<string>()
+    await pipeline(
+      download(),
+      unzipper.Parse({ forceStream: true }),
+      async (entries: AsyncIterable<Entry>) => {
+        for await (const entry of entries) {
+          if (
+            files.has(entry.path) ||
+            files.size >= 128 ||
+            entry.type !== "File" ||
+            entry.vars.flags & 9 ||
+            ![0, 8].includes(entry.vars.compressionMethod)
+          )
+            throw new ImportFailure("format")
+          files.add(entry.path)
+          if (source.name === "stages") {
+            if (!/^\d\d\.\d\d\.\d{4}_\d+\.csv$/.test(entry.path)) throw new ImportFailure("format")
+            await consume(entry, "stages", entry)
+          } else {
+            if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
+            await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
+          }
+        }
+      },
+      { signal },
+    )
+    if (
+      tail.length !== 22 ||
+      tail.readUInt32LE(0) !== 0x06054b50 ||
+      tail.readUInt16LE(10) !== files.size ||
+      tail.readUInt32LE(12) + tail.readUInt32LE(16) + 22 !== source.size
+    )
+      throw new ImportFailure("incomplete")
+    if (source.name === "stages") {
+      const parts = [...files].map((f) => Number(f.split("_")[1].split(".")[0])).sort((a, b) => a - b)
+      if (parts.some((part, i) => part !== i)) throw new ImportFailure("incomplete")
+    }
+  }
+  if (rows < 1000 || rejected > rows * 0.02) throw new ImportFailure("incomplete")
+  return { rows, rejected, needsReplay, documentChecksum }
+}

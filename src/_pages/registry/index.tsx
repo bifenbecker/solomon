@@ -1,0 +1,297 @@
+"use client"
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { AlertTriangle, CheckCircle2, Clock3, ExternalLink, RefreshCw } from "lucide-react"
+import Link from "next/link"
+import { useFormatter, useTranslations } from "next-intl"
+import { toast } from "sonner"
+import { api, post } from "@/shared/api"
+import { useActor } from "@/shared/session"
+import { Alert, AlertDescription, Badge, Button, Card, Skeleton } from "@/shared/ui"
+
+type Source = {
+  source: string
+  dataset: string
+  publishedAt: string
+  importedAt: string | null
+  stale: boolean
+  rows: number
+  rejected: number
+}
+type Status = {
+  job: {
+    requestedAt: string | null
+    checkedAt: string | null
+    availableAt: string | null
+    stalled: boolean
+    phase: "idle" | "failed" | "metadata" | "download" | "publish" | "sync"
+    source: string | null
+    progress: number
+    error: string | null
+  }
+  datasets: { hearings: string; stages: string }
+  sources: Source[]
+  failures: { id: string; source: string | null; code: string; observedAt: string }[]
+}
+type Choice = { court: string; proceeding: string; judge: string; stage: string }
+type Ambiguity = { id: string; number: string; choices: Choice[] }
+
+function MatchChoices() {
+  const t = useTranslations("registry")
+  const client = useQueryClient()
+  const queryKey = ["cases", "registry-choices"]
+  const list = useQuery({
+    queryKey,
+    queryFn: () => api<{ items: Ambiguity[] }>("/api/registry/choices"),
+  })
+  const select = useMutation({
+    mutationFn: ({ caseId, choice }: { caseId: string; choice: Choice }) =>
+      post("/api/registry/sync", {
+        caseId,
+        choice: { court: choice.court, proceeding: choice.proceeding },
+      }),
+    onSuccess: async () => {
+      toast.success(t("selected"))
+      await client.invalidateQueries({ queryKey: ["cases"] })
+    },
+    onError: () => {
+      toast.error(t("selectFailed"))
+      void client.invalidateQueries({ queryKey })
+    },
+  })
+  if (list.isError)
+    return (
+      <Button variant="outline" onClick={() => void list.refetch()}>
+        {t("retryChoices")}
+      </Button>
+    )
+  if (!list.data?.items.length) return null
+  return (
+    <section className="space-y-3">
+      <h2 className="font-heading text-xl font-semibold text-primary">{t("choices")}</h2>
+      <p className="text-sm text-muted-foreground">{t("chooseHint")}</p>
+      {list.data.items.map((record) => (
+        <Card key={record.id}>
+          <Link
+            href={`/cases/${record.id}`}
+            className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
+          >
+            № {record.number}
+          </Link>
+          <ul className="divide-y">
+            {record.choices.map((choice) => (
+              <li
+                key={JSON.stringify([choice.court, choice.proceeding])}
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="font-medium">{choice.court}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {[choice.proceeding, choice.judge, choice.stage].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  disabled={select.isPending}
+                  aria-label={`${t("choose")} ${choice.court} ${choice.proceeding}`}
+                  onClick={() => select.mutate({ caseId: record.id, choice })}
+                >
+                  {t("choose")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ))}
+    </section>
+  )
+}
+
+function StatusPanel() {
+  const t = useTranslations("registry")
+  const format = useFormatter()
+  const date = (iso: string) =>
+    format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Kyiv" })
+  const sourceName = (name: string | null) => {
+    if (!name) return t("title")
+    if (name === "stages" || name === "hearings" || name === "decisions") return t(name)
+    return `${t("decisions")} · ${name}`
+  }
+  const status = useQuery({
+    queryKey: ["registry", "status"],
+    queryFn: () => api<Status>("/api/registry/status"),
+  })
+  const request = useMutation({
+    mutationFn: () =>
+      post<{ state: "queued" | "busy" | "cooldown"; availableAt?: string }>("/api/registry/status"),
+    onSuccess: ({ state, availableAt }) => {
+      if (state === "cooldown" && availableAt) toast.info(t("cooldown", { date: date(availableAt) }))
+      else toast.info(t(state === "busy" ? "busy" : "queued"))
+      void status.refetch()
+    },
+    onError: () => toast.error(t("requestFailed")),
+  })
+  if (status.isPending)
+    return (
+      <div className="space-y-4">
+        <output className="sr-only">{t("loading")}</output>
+        <Skeleton className="h-28" />
+        <Skeleton className="h-64" />
+      </div>
+    )
+  if (status.isError)
+    return (
+      <Alert variant="destructive">
+        <AlertTriangle aria-hidden />
+        <AlertDescription>
+          {t("loadFailed")}{" "}
+          <Button variant="link" onClick={() => void status.refetch()}>
+            {t("retry")}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    )
+  const { job, sources, datasets, failures } = status.data
+  const pending = !!job.requestedAt || !["idle", "failed"].includes(job.phase)
+  const names = [
+    "hearings",
+    "stages",
+    ...sources.map((item) => item.source).filter((name) => /^\d{4}$/.test(name)),
+  ]
+  return (
+    <>
+      <Card className="space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <output className="flex flex-wrap items-center gap-2 font-semibold text-primary">
+              {pending ? (
+                <Clock3 aria-hidden className="size-5" />
+              ) : job.error ? (
+                <AlertTriangle aria-hidden className="size-5 text-destructive" />
+              ) : job.checkedAt ? (
+                <CheckCircle2 aria-hidden className="size-5 text-success" />
+              ) : null}
+              {job.requestedAt
+                ? t("queued")
+                : job.phase === "idle" && !job.checkedAt
+                  ? t("empty")
+                  : t(job.phase)}
+              {job.source && <span className="text-sm font-normal">{sourceName(job.source)}</span>}
+            </output>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t("checked")}: {job.checkedAt ? date(job.checkedAt) : "—"}
+            </p>
+          </div>
+          <Button onClick={() => request.mutate()} disabled={request.isPending || pending}>
+            <RefreshCw aria-hidden className={pending ? "motion-safe:animate-spin" : ""} />
+            {t("refresh")}
+          </Button>
+        </div>
+        {job.phase === "download" && (
+          <div className="flex items-center gap-3 text-sm tabular-nums">
+            <progress
+              className="h-2 w-full min-w-0 accent-primary"
+              aria-label={t("download")}
+              max={100}
+              value={job.progress}
+            />
+            {job.progress}%
+          </div>
+        )}
+        {job.stalled && (
+          <Alert variant="destructive">
+            <AlertTriangle aria-hidden />
+            <AlertDescription>{t("stalled")}</AlertDescription>
+          </Alert>
+        )}
+        {job.error && (
+          <Alert variant="destructive">
+            <AlertTriangle aria-hidden />
+            <AlertDescription>
+              {t(`error.${job.error}`)} {t("lastGood")}
+            </AlertDescription>
+          </Alert>
+        )}
+      </Card>
+      <MatchChoices />
+      <section className="space-y-3">
+        <h2 className="font-heading text-xl font-semibold text-primary">{t("sources")}</h2>
+        <Card className="divide-y px-5 py-0">
+          {names.map((name) => {
+            const item = sources.find((row) => row.source === name)
+            const dataset = item?.dataset ?? (name === "hearings" ? datasets.hearings : datasets.stages)
+            return (
+              <div
+                key={name}
+                className="grid items-center gap-2 py-4 md:grid-cols-[1.4fr_1fr_1fr] md:gap-4"
+              >
+                <div>
+                  <a
+                    className="inline-flex min-h-11 items-center gap-2 font-medium text-primary underline underline-offset-4"
+                    href={`https://data.gov.ua/dataset/${dataset}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {sourceName(name)} <ExternalLink aria-hidden className="size-4 shrink-0" />
+                  </a>
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    {item?.stale && <Badge variant="warning">{t("stale")}</Badge>}
+                    {item?.importedAt ? (
+                      <span>{t("rows", { count: item.rows })}</span>
+                    ) : (
+                      <span>{t("noIndex")}</span>
+                    )}
+                    {!!item?.rejected && (
+                      <Badge variant="warning">{t("skipped", { count: item.rejected })}</Badge>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">{t("published")}</p>
+                  {item ? date(item.publishedAt) : "—"}
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">{t("imported")}</p>
+                  {item?.importedAt ? date(item.importedAt) : "—"}
+                </div>
+              </div>
+            )
+          })}
+        </Card>
+        <p className="max-w-3xl text-sm text-muted-foreground">{t("scope")}</p>
+      </section>
+      {!!failures.length && (
+        <details>
+          <summary className="min-h-11 cursor-pointer py-2 font-medium text-primary">{t("log")}</summary>
+          <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
+            {failures.map((row) => (
+              <li key={row.id} className="space-y-1 py-3">
+                <p className="text-muted-foreground">
+                  {date(row.observedAt)} · {sourceName(row.source)}
+                </p>
+                <p>{t(`error.${row.code}`)}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  )
+}
+
+export function RegistryPage() {
+  const actor = useActor()
+  const t = useTranslations("registry")
+  return (
+    <div className="space-y-6 wrap-anywhere">
+      <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
+      {actor.lawyer ? (
+        <StatusPanel />
+      ) : (
+        <Alert>
+          <AlertDescription>{t("restricted")}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  )
+}
