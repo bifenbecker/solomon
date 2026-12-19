@@ -14,7 +14,9 @@ async function cleanup() {
     DELETE FROM auth_attempts WHERE expires_at<=now();
     DELETE FROM auth_confirmations WHERE expires_at<=now();
     DELETE FROM device_enrollment WHERE expires_at<=now();
-    DELETE FROM case_invites WHERE expires_at<=now()`)
+    DELETE FROM case_invites WHERE expires_at<=now();
+    DELETE FROM mcp_proposals WHERE starts_at<=now();
+    DELETE FROM mcp_grants WHERE expires_at<=now()`)
   await purgeObjects()
 }
 

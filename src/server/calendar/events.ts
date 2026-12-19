@@ -91,12 +91,29 @@ async function checkWrite(q: typeof query, actor: Actor, caseId: string | null) 
   if (!member) throw new HttpError(403, "forbidden")
 }
 
+export async function hasEvent(
+  q: typeof query,
+  caseId: string,
+  kind: string,
+  startsAt: Date | string,
+  exceptId?: string,
+) {
+  await q("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`calendar:${caseId}`])
+  const [duplicate] = await q(
+    `SELECT 1 FROM events WHERE case_id=$1 AND kind=$2 AND starts_at=$3 AND id IS DISTINCT FROM $4 LIMIT 1`,
+    [caseId, kind, startsAt, exceptId ?? null],
+  )
+  return Boolean(duplicate)
+}
+
 export async function writeEvent(actor: Actor, data: unknown, id?: string) {
   const event = input.parse(data)
   if (id && (event.id !== id || !event.updatedAt)) throw new HttpError(400, "invalid_event")
   const caseId = event.kind === "personal" ? null : event.caseId
   return transaction(async (q) => {
     await checkWrite(q, actor, caseId)
+    if (caseId && (await hasEvent(q, caseId, event.kind, event.startsAt, id)))
+      throw new HttpError(409, "duplicate_event")
     if (event.kind === "personal") {
       const devices = await q<{ id: string }>(
         `SELECT id FROM devices WHERE user_id=$1 AND approved_at IS NOT NULL AND revoked_at IS NULL
