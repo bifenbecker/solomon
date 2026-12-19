@@ -9,6 +9,9 @@
 !scripts/**
 !db
 !db/**
+!mcp
+mcp/*
+!mcp/protocol.ts
 !package*.json
 !tsconfig.json
 !next.config.mjs

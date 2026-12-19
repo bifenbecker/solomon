@@ -161,11 +161,13 @@ export function EventDialog({ date, event, title, caseId, onClose }: Props) {
     const code = reason instanceof Error ? reason.message : ""
     setError(
       t(
-        code === "event_changed"
-          ? "changed"
-          : code === "device_changed"
-            ? "devicesChanged"
-            : "saveError",
+        code === "duplicate_event"
+          ? "duplicate"
+          : code === "event_changed"
+            ? "changed"
+            : code === "device_changed"
+              ? "devicesChanged"
+              : "saveError",
       ),
     )
   }
