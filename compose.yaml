@@ -2,10 +2,21 @@ name: solomon
 x-runtime: &runtime
   image: solomon:local
   build: .
-  env_file: .env
-  environment:
-    DATABASE_URL: postgres://solomon:${POSTGRES_PASSWORD:?Run npm run setup}@postgres:5432/solomon
+  environment: &environment
+    DATABASE_URL: postgres://solomon_runtime:${DB_RUNTIME_PASSWORD:?Run npm run setup}@postgres:5432/solomon
     S3_ENDPOINT: ${S3_COMPOSE_ENDPOINT:-http://storage:8333}
+    S3_BUCKET: ${S3_BUCKET}
+    S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+    S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+    S3_REGION: ${S3_REGION}
+    APP_ORIGIN: ${APP_ORIGIN}
+    VAPID_SUBJECT: ${VAPID_SUBJECT}
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+    MAX_FILE_BYTES: ${MAX_FILE_BYTES:-20971520}
+    TRASH_DAYS: ${TRASH_DAYS:-30}
+    REGISTRY_INTERVAL_MINUTES: ${REGISTRY_INTERVAL_MINUTES:-360}
+    REGISTRY_COOLDOWN_MINUTES: ${REGISTRY_COOLDOWN_MINUTES:-15}
+    REGISTRY_EXPANDED_MB: ${REGISTRY_EXPANDED_MB:-8192}
     NODE_ENV: production
   restart: unless-stopped
   init: true
@@ -36,9 +47,21 @@ services:
       S3_BUCKET: ${S3_BUCKET}
     volumes: [objects:/data]
     restart: unless-stopped
+  migrate:
+    <<: *runtime
+    environment:
+      MIGRATION_URL: postgres://solomon:${POSTGRES_PASSWORD:?Run npm run setup}@postgres:5432/solomon
+      DB_RUNTIME_PASSWORD: ${DB_RUNTIME_PASSWORD}
+    command: ["node","scripts/migrate.mjs"]
+    restart: "no"
   app:
     <<: *runtime
-    command: ["sh","-ec","node scripts/migrate.mjs && exec node node_modules/next/dist/bin/next start -H 0.0.0.0"]
+    environment:
+      <<: *environment
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports: ["127.0.0.1:3000:3000"]
     healthcheck:
       test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
@@ -47,6 +70,10 @@ services:
       retries: 10
   worker:
     <<: *runtime
+    environment:
+      <<: *environment
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+      SOLOMON_WORKER: "1"
     command: ["node","src/server/worker.ts"]
     depends_on:
       app:

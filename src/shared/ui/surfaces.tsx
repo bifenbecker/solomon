@@ -4,7 +4,13 @@ import { Slot } from "radix-ui"
 import { cn } from "../lib/utils"
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="card" className={cn("min-w-0 rounded-xl border bg-card p-4 text-card-foreground shadow-card", className)} {...props} />
+  return (
+    <div
+      data-slot="card"
+      className={cn("min-w-0 rounded-xl border bg-card p-4 text-card-foreground shadow-card", className)}
+      {...props}
+    />
+  )
 }
 
 const badgeVariants = cva(
@@ -24,16 +30,32 @@ const badgeVariants = cva(
   },
 )
 
-export function Badge({ className, variant, asChild, ...props }: ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+export function Badge({
+  className,
+  variant,
+  asChild,
+  ...props
+}: ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
   const Component = asChild ? Slot.Root : "span"
   return <Component data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
 }
 
 export function Skeleton({ className, ...props }: ComponentProps<"div">) {
-  return <div aria-hidden="true" data-slot="skeleton" className={cn("animate-pulse rounded-md bg-primary/10", className)} {...props} />
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="skeleton"
+      className={cn("animate-pulse rounded-md bg-primary/10", className)}
+      {...props}
+    />
+  )
 }
 
-export function Alert({ className, variant = "default", ...props }: ComponentProps<"div"> & { variant?: "default" | "destructive" }) {
+export function Alert({
+  className,
+  variant = "default",
+  ...props
+}: ComponentProps<"div"> & { variant?: "default" | "destructive" }) {
   return (
     <div
       role={variant === "destructive" ? "alert" : "status"}

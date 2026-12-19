@@ -1,8 +1,11 @@
+import createNextIntlPlugin from "next-intl/plugin"
+
 const config = {
+  agentRules: false,
   poweredByHeader: false,
   devIndicators: false,
   serverExternalPackages: ["pg", "pg-boss", "casbin", "web-push", "unzipper", "@aws-sdk/client-s3"],
-  experimental: { cpus: 2 },
+  experimental: { cpus: 2, agentUpgrade: false },
   async headers() {
     return [
       {
@@ -22,4 +25,4 @@ const config = {
     ]
   },
 }
-export default config
+export default createNextIntlPlugin("./src/_app/i18n.ts")(config)

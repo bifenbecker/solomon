@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next"
-import { cookies } from "next/headers"
+import { getLocale } from "next-intl/server"
 import { NextIntlClientProvider } from "next-intl"
 import { Providers } from "@/_app/providers"
 import "./globals.css"
@@ -17,19 +17,11 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 }
 export default async function Layout({ children }: { children: React.ReactNode }) {
-  const locale = (await cookies()).get("locale")?.value === "ru" ? "ru" : "uk"
-  const [common, shell] = await Promise.all([
-    import(`../src/messages/${locale}/common.json`),
-    import(`../src/messages/${locale}/shell.json`),
-  ])
+  const locale = await getLocale()
   return (
     <html lang={locale}>
       <body>
-        <NextIntlClientProvider
-          locale={locale}
-          timeZone="Europe/Kyiv"
-          messages={{ common: common.default, shell: shell.default }}
-        >
+        <NextIntlClientProvider>
           <Providers>{children}</Providers>
         </NextIntlClientProvider>
       </body>

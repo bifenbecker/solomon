@@ -7,7 +7,7 @@ export const pool = (globals.solomonPool ??= new pg.Pool({
   connectionString: config.databaseUrl,
   max: 12,
   connectionTimeoutMillis: 10000,
-}))
+}).on("error", () => console.error("Database connection interrupted")))
 export const db = drizzle(pool)
 
 export async function query<T = Record<string, unknown>>(

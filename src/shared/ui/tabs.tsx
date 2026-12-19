@@ -5,11 +5,24 @@ import { Tabs as TabsPrimitive } from "radix-ui"
 import { cn } from "../lib/utils"
 
 export function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
-  return <TabsPrimitive.Root className={cn("flex min-w-0 gap-4 data-[orientation=horizontal]:flex-col", className)} {...props} />
+  return (
+    <TabsPrimitive.Root
+      className={cn("flex min-w-0 gap-4 data-[orientation=horizontal]:flex-col", className)}
+      {...props}
+    />
+  )
 }
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List className={cn("flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-muted p-1 text-muted-foreground data-[orientation=vertical]:flex-col", className)} {...props} />
+  return (
+    <TabsPrimitive.List
+      className={cn(
+        "flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-muted p-1 text-muted-foreground data-[orientation=vertical]:flex-col",
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {

@@ -5,11 +5,14 @@ import * as webpush from "web-push"
 const secret = () => randomBytes(36).toString("base64url")
 const vapid = webpush.generateVAPIDKeys()
 const dbSecret = secret()
+const runtimeSecret = secret()
 const settings = {
   APP_ORIGIN: "http://localhost:3000",
   BETTER_AUTH_SECRET: secret(),
   POSTGRES_PASSWORD: dbSecret,
-  DATABASE_URL: `postgres://solomon:${dbSecret}@127.0.0.1:55432/solomon`,
+  DB_RUNTIME_PASSWORD: runtimeSecret,
+  MIGRATION_URL: `postgres://solomon:${dbSecret}@127.0.0.1:55432/solomon`,
+  DATABASE_URL: `postgres://solomon_runtime:${runtimeSecret}@127.0.0.1:55432/solomon`,
   S3_BUCKET: "solomon",
   S3_REGION: "us-east-1",
   S3_ENDPOINT: "http://127.0.0.1:18333",

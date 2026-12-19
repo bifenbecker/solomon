@@ -11,5 +11,6 @@
 !db/**
 !package*.json
 !tsconfig.json
-!next.config.ts
+!next.config.mjs
+!proxy.ts
 !postcss.config.mjs

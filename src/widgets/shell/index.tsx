@@ -60,13 +60,21 @@ function current(path: string, key: Destination) {
   return path === href(key) || path.startsWith(`${href(key)}/`)
 }
 
-const tabStyle = "flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
-const selectedTab = "bg-secondary font-bold text-primary hover:bg-secondary"
+const tabStyle =
+  "flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
+const selectedTab =
+  "relative bg-secondary font-bold text-primary before:absolute before:top-0 before:h-0.5 before:w-6 before:rounded-full before:bg-primary hover:bg-secondary"
 
-function Links({ items, layout }: { items: readonly Destination[]; layout: "sidebar" | "panel" | "tabs" }) {
+function Links({
+  items,
+  layout,
+}: {
+  items: readonly Destination[]
+  layout: "sidebar" | "panel" | "tabs"
+}) {
   const path = usePathname()
   const t = useTranslations("shell")
-  return items.map(key => {
+  return items.map((key) => {
     const Icon = icons[key]
     const active = current(path, key)
     const link = (
@@ -75,23 +83,38 @@ function Links({ items, layout }: { items: readonly Destination[]; layout: "side
         href={href(key)}
         aria-current={active ? "page" : undefined}
         title={layout === "sidebar" ? t(key) : undefined}
-        className={layout === "tabs"
-          ? cn(tabStyle, active && selectedTab)
-          : cn(
-            "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-[0.9375rem] font-medium transition-colors",
-            layout === "sidebar" && "max-lg:justify-center",
-            active ? "bg-primary font-semibold text-primary-foreground" : "text-foreground hover:bg-muted hover:text-primary",
-          )}
+        className={
+          layout === "tabs"
+            ? cn(tabStyle, active && selectedTab)
+            : cn(
+                "flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-[0.9375rem] font-medium transition-colors",
+                layout === "sidebar" && "max-lg:justify-center",
+                active
+                  ? "bg-primary font-semibold text-primary-foreground"
+                  : "text-foreground hover:bg-muted hover:text-primary",
+              )
+        }
       >
         <Icon
           aria-hidden="true"
-          className={cn("size-5 shrink-0", layout === "tabs" ? "size-[1.375rem]" : active ? "text-accent" : "text-muted-foreground")}
+          className={cn(
+            "size-5 shrink-0",
+            layout === "tabs" ? "size-[1.375rem]" : active ? "text-accent" : "text-muted-foreground",
+          )}
           strokeWidth={active ? 2.2 : 1.8}
         />
-        <span className={cn("max-w-full wrap-anywhere", layout === "sidebar" && "max-lg:sr-only")}>{t(key)}</span>
+        <span className={cn("max-w-full wrap-anywhere", layout === "sidebar" && "max-lg:sr-only")}>
+          {t(key)}
+        </span>
       </Link>
     )
-    return layout === "panel" ? <SheetClose asChild key={key}>{link}</SheetClose> : link
+    return layout === "panel" ? (
+      <SheetClose asChild key={key}>
+        {link}
+      </SheetClose>
+    ) : (
+      link
+    )
   })
 }
 
@@ -100,23 +123,38 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
   const { lawyer } = useActor()
   const path = usePathname()
   const items = tablet
-    ? lawyer ? [...lawyerLinks, ...services, "settings" as const] : [...clientLinks, "settings" as const]
+    ? lawyer
+      ? [...lawyerLinks, ...services, "settings" as const]
+      : [...clientLinks, "settings" as const]
     : more
   return (
     <Sheet>
       <SheetTrigger asChild>
         {tablet ? (
-          <Button type="button" variant="ghost" size="icon" className="self-center lg:hidden" aria-label={t("expand")}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="self-center lg:hidden"
+            aria-label={t("expand")}
+          >
             <PanelLeftOpen className="size-5" aria-hidden="true" />
           </Button>
         ) : (
-          <button type="button" className={cn(tabStyle, more.some(key => current(path, key)) && selectedTab)}>
+          <button
+            type="button"
+            className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}
+          >
             <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
             {t("more")}
           </button>
         )}
       </SheetTrigger>
-      <SheetContent side={tablet ? "left" : "bottom"} aria-describedby={undefined} className={tablet ? "max-w-xs" : "gap-3 px-4"}>
+      <SheetContent
+        side={tablet ? "left" : "bottom"}
+        aria-describedby={undefined}
+        className={tablet ? "max-w-xs" : "gap-3 px-4"}
+      >
         <SheetHeader>
           <SheetTitle>{tablet ? t("navigation") : t("more")}</SheetTitle>
         </SheetHeader>
@@ -132,7 +170,13 @@ function Profile({ mobile = false }: { mobile?: boolean }) {
   const { name, lawyer } = useActor()
   const t = useTranslations("shell")
   const active = current(usePathname(), "settings")
-  const initials = name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("").toUpperCase()
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0])
+    .join("")
+    .toUpperCase()
   return (
     <Link
       href="/settings"
@@ -145,23 +189,32 @@ function Profile({ mobile = false }: { mobile?: boolean }) {
         mobile ? "size-11" : "min-h-14 p-1 lg:px-2",
       )}
     >
-      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+      <span
+        aria-hidden="true"
+        className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground"
+      >
         {initials}
       </span>
       {!mobile && (
         <>
           <span className="hidden min-w-0 flex-1 lg:block">
             <span className="block truncate text-sm font-semibold">{name}</span>
-            <span className="block text-xs text-muted-foreground">{t(lawyer ? "lawyer" : "client")}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t(lawyer ? "lawyer" : "client")}
+            </span>
           </span>
-          <Settings aria-hidden="true" className="hidden size-5 shrink-0 text-muted-foreground lg:block" />
+          <Settings
+            aria-hidden="true"
+            className="hidden size-5 shrink-0 text-muted-foreground lg:block"
+          />
         </>
       )}
     </Link>
   )
 }
 
-const groupLabel = "mb-2 hidden px-3 text-[0.6875rem] font-semibold tracking-[0.1em] text-muted-foreground uppercase lg:block"
+const groupLabel =
+  "mb-2 hidden px-3 text-[0.6875rem] font-semibold tracking-[0.1em] text-muted-foreground uppercase lg:block"
 
 export function Shell({ children }: { children: ReactNode }) {
   const { lawyer } = useActor()
@@ -170,11 +223,18 @@ export function Shell({ children }: { children: ReactNode }) {
   const home = lawyer ? "/" : "/cases"
   return (
     <div className="min-h-dvh md:flex">
-      <a href="#main" className="sr-only z-50 rounded-lg bg-primary font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:p-3">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-lg bg-primary font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:p-3"
+      >
         {t("skip")}
       </a>
       <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r bg-card px-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] md:flex lg:w-64 lg:gap-8 lg:px-4 lg:pt-7 print:hidden">
-        <Link href={home} aria-label="СОЛОМОН" className="flex min-h-11 items-center justify-center rounded-lg lg:justify-start lg:px-3">
+        <Link
+          href={home}
+          aria-label="СОЛОМОН"
+          className="flex min-h-11 items-center justify-center rounded-lg lg:justify-start lg:px-3"
+        >
           <Brand className="max-lg:gap-0 max-lg:[&>span]:sr-only" />
         </Link>
         <NavigationSheet tablet />
@@ -203,13 +263,22 @@ export function Shell({ children }: { children: ReactNode }) {
           <Brand className="gap-2 text-xl [&>svg]:size-8" />
         </Link>
         <Button variant="ghost" size="icon" asChild>
-          <Link href="/notifications" aria-label={t("notifications")} aria-current={current(path, "notifications") ? "page" : undefined} className="aria-[current=page]:bg-secondary">
+          <Link
+            href="/notifications"
+            aria-label={t("notifications")}
+            aria-current={current(path, "notifications") ? "page" : undefined}
+            className="aria-[current=page]:bg-secondary"
+          >
             <Bell className="size-5" aria-hidden="true" />
           </Link>
         </Button>
         <Profile mobile />
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 pt-5 pb-[calc(var(--mobile-nav-height)+1.5rem)] focus:outline-none sm:px-6 sm:pt-6 md:pb-10 lg:p-8 xl:px-10 print:p-0">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 pt-5 pb-[calc(var(--mobile-nav-height)+1.5rem)] focus:outline-none sm:px-6 sm:pt-6 md:pb-10 lg:p-8 xl:px-10 print:p-0"
+      >
         {children}
       </main>
       <nav

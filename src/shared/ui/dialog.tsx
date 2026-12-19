@@ -12,8 +12,10 @@ export const DialogTrigger = DialogPrimitive.Trigger
 export const DialogClose = DialogPrimitive.Close
 
 const overlay = "fixed inset-0 z-50 bg-slate-950/40 transition-opacity duration-150 starting:opacity-0"
-const panel = "fixed z-50 flex min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain bg-popover p-5 text-popover-foreground shadow-panel transition duration-200 ease-out starting:opacity-0 sm:p-6"
-const modal = "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl starting:scale-95"
+const panel =
+  "fixed z-50 flex min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain bg-popover p-5 text-popover-foreground shadow-panel transition duration-200 ease-out starting:opacity-0 sm:p-6"
+const modal =
+  "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl starting:scale-95"
 const title = "font-heading text-2xl leading-tight font-semibold text-primary"
 const description = "text-sm leading-relaxed text-muted-foreground wrap-anywhere"
 
@@ -27,7 +29,13 @@ const sheetSides = {
 type PanelProps = ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }
 type SheetSide = keyof typeof sheetSides
 
-function Panel({ children, className, showCloseButton = true, side, ...props }: PanelProps & { side?: SheetSide }) {
+function Panel({
+  children,
+  className,
+  showCloseButton = true,
+  side,
+  ...props
+}: PanelProps & { side?: SheetSide }) {
   const t = useTranslations("shell")
   return (
     <DialogPrimitive.Portal>
@@ -37,7 +45,8 @@ function Panel({ children, className, showCloseButton = true, side, ...props }: 
         className={cn(
           panel,
           side ? sheetSides[side] : modal,
-          side && "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]",
+          side &&
+            "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))]",
           className,
         )}
         {...props}
@@ -45,7 +54,13 @@ function Panel({ children, className, showCloseButton = true, side, ...props }: 
         {children}
         {showCloseButton && (
           <DialogClose asChild>
-            <Button type="button" variant="ghost" size="icon" className="absolute top-2 right-2 sm:top-3 sm:right-3" aria-label={t("close")}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute top-2 right-2 sm:top-3 sm:right-3"
+              aria-label={t("close")}
+            >
               <X className="size-5" aria-hidden="true" />
             </Button>
           </DialogClose>
@@ -64,14 +79,22 @@ export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
 }
 
 export function DialogFooter({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end", className)} {...props} />
+  return (
+    <div
+      className={cn("flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end", className)}
+      {...props}
+    />
+  )
 }
 
 export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>) {
   return <DialogPrimitive.Title className={cn(title, className)} {...props} />
 }
 
-export function DialogDescription({ className, ...props }: ComponentProps<typeof DialogPrimitive.Description>) {
+export function DialogDescription({
+  className,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Description>) {
   return <DialogPrimitive.Description className={cn(description, className)} {...props} />
 }
 
@@ -95,11 +118,17 @@ export const AlertDialogTrigger = AlertPrimitive.Trigger
 export const AlertDialogPortal = AlertPrimitive.Portal
 export const AlertDialogFooter = DialogFooter
 
-export function AlertDialogOverlay({ className, ...props }: ComponentProps<typeof AlertPrimitive.Overlay>) {
+export function AlertDialogOverlay({
+  className,
+  ...props
+}: ComponentProps<typeof AlertPrimitive.Overlay>) {
   return <AlertPrimitive.Overlay className={cn(overlay, className)} {...props} />
 }
 
-export function AlertDialogContent({ className, ...props }: ComponentProps<typeof AlertPrimitive.Content>) {
+export function AlertDialogContent({
+  className,
+  ...props
+}: ComponentProps<typeof AlertPrimitive.Content>) {
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -116,14 +145,33 @@ export function AlertDialogTitle({ className, ...props }: ComponentProps<typeof 
   return <AlertPrimitive.Title className={cn(title, className)} {...props} />
 }
 
-export function AlertDialogDescription({ className, ...props }: ComponentProps<typeof AlertPrimitive.Description>) {
+export function AlertDialogDescription({
+  className,
+  ...props
+}: ComponentProps<typeof AlertPrimitive.Description>) {
   return <AlertPrimitive.Description className={cn(description, className)} {...props} />
 }
 
-export function AlertDialogAction({ className, variant, size, ...props }: ComponentProps<typeof AlertPrimitive.Action> & Pick<ComponentProps<typeof Button>, "variant" | "size">) {
-  return <AlertPrimitive.Action className={cn(buttonVariants({ variant, size }), className)} {...props} />
+export function AlertDialogAction({
+  className,
+  variant,
+  size,
+  ...props
+}: ComponentProps<typeof AlertPrimitive.Action> &
+  Pick<ComponentProps<typeof Button>, "variant" | "size">) {
+  return (
+    <AlertPrimitive.Action className={cn(buttonVariants({ variant, size }), className)} {...props} />
+  )
 }
 
-export function AlertDialogCancel({ className, variant = "outline", size, ...props }: ComponentProps<typeof AlertPrimitive.Cancel> & Pick<ComponentProps<typeof Button>, "variant" | "size">) {
-  return <AlertPrimitive.Cancel className={cn(buttonVariants({ variant, size }), className)} {...props} />
+export function AlertDialogCancel({
+  className,
+  variant = "outline",
+  size,
+  ...props
+}: ComponentProps<typeof AlertPrimitive.Cancel> &
+  Pick<ComponentProps<typeof Button>, "variant" | "size">) {
+  return (
+    <AlertPrimitive.Cancel className={cn(buttonVariants({ variant, size }), className)} {...props} />
+  )
 }
