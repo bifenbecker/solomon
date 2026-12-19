@@ -1,0 +1,15 @@
+*
+!app
+!app/**
+!src
+!src/**
+!public
+!public/**
+!scripts
+!scripts/**
+!db
+!db/**
+!package*.json
+!tsconfig.json
+!next.config.ts
+!postcss.config.mjs

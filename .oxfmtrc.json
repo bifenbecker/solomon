@@ -1,0 +1,5 @@
+{
+  "semi": false,
+  "printWidth": 105,
+  "ignorePatterns": ["package-lock.json", "next-env.d.ts", ".next", "node_modules"]
+}
