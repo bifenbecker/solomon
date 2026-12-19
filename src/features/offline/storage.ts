@@ -1,0 +1,151 @@
+import { openDB, type DBSchema } from "idb"
+import type { CaseItem } from "@/entities/case"
+
+export type Excerpt = { text: string; author: string; at: string }
+export type Dialog = { clientId?: string; name?: string; fingerprints: string[] }
+export type Card = Pick<
+  CaseItem,
+  "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"
+> & {
+  joinedAt?: string
+  updatedAt?: string
+  messages: Excerpt[]
+  dialogs?: Dialog[]
+}
+export type Appointment = {
+  id: string
+  kind: "hearing" | "deadline" | "personal"
+  startsAt: string
+  caseNumber: string | null
+  court: string
+  room: string
+  title: string
+}
+export type Pending = {
+  id: string
+  joinedAt?: string
+  updatedAt?: string
+  kind: "chat"
+  caseId: string
+  clientId?: string
+  deviceIds: string[]
+} & (
+  | { cipher: string; text?: never; fingerprints?: never }
+  | { text: string; cipher?: never; fingerprints?: string[] }
+)
+export type Snapshot = {
+  userId: string
+  deviceId: string
+  checkedAt: number
+  cards: Card[]
+  events: Appointment[]
+  queue: Pending[]
+}
+
+export type Envelope = {
+  deviceId: string
+  credentialId: ArrayBuffer
+  salt: Uint8Array<ArrayBuffer>
+  ciphertext: Uint8Array
+  revision: string
+  stale: boolean
+}
+
+interface OfflineDB extends DBSchema {
+  vault: { key: string; value: Envelope }
+}
+
+const name = "solomon-offline"
+let source: string | undefined
+export const ttl = 24 * 60 * 60 * 1000
+
+export function valid(checkedAt: number) {
+  const age = Date.now() - checkedAt
+  return age >= 0 && age < ttl
+}
+
+function database() {
+  return openDB<OfflineDB>(name, 1, {
+    upgrade(db) {
+      db.createObjectStore("vault")
+    },
+  })
+}
+
+export async function load() {
+  const db = await database()
+  try {
+    return await db.get("vault", "current")
+  } finally {
+    db.close()
+  }
+}
+
+export async function write(row: Envelope, revision?: string, active?: () => boolean) {
+  const db = await database()
+  try {
+    const tx = db.transaction("vault", "readwrite")
+    if ((await tx.store.get("current"))?.revision !== revision || active?.() === false)
+      throw new Error("changed")
+    await tx.store.put(row, "current")
+    await tx.done
+    broadcast()
+  } finally {
+    db.close()
+  }
+}
+
+export function watchVault(listener: () => void) {
+  source ??= crypto.randomUUID()
+  const channel = new BroadcastChannel(name)
+  channel.onmessage = (event) => {
+    if (event.data !== source) listener()
+  }
+  window.addEventListener(name, listener)
+  return () => {
+    channel.close()
+    window.removeEventListener(name, listener)
+  }
+}
+
+function broadcast() {
+  if ("BroadcastChannel" in window) {
+    const channel = new BroadcastChannel(name)
+    channel.postMessage(source ?? "lock")
+    channel.close()
+  }
+}
+
+function notify() {
+  window.dispatchEvent(new Event(name))
+  broadcast()
+}
+
+async function revoke(deviceId?: string, stale = false) {
+  if (!("indexedDB" in window)) return
+  const db = await database()
+  try {
+    const tx = db.transaction("vault", "readwrite")
+    const row = await tx.store.get("current")
+    if (!row || (deviceId && deviceId !== row.deviceId)) return
+    if (stale) {
+      if (row.stale) return
+      await tx.store.put({ ...row, stale: true, revision: crypto.randomUUID() }, "current")
+    } else {
+      await tx.store.delete("current")
+    }
+    await tx.done
+    notify()
+  } finally {
+    db.close()
+  }
+}
+
+export function invalidate(deviceId: string) {
+  return revoke(deviceId, true)
+}
+
+export function clearOffline(deviceId?: string) {
+  if (!deviceId) notify()
+  return revoke(deviceId)
+}

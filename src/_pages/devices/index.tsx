@@ -1,0 +1,600 @@
+"use client"
+
+import { useState } from "react"
+import dynamic from "next/dynamic"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { ArrowRight, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } from "lucide-react"
+import { useLocale, useTranslations } from "next-intl"
+import { QRCodeSVG } from "qrcode.react"
+import { toast } from "sonner"
+import { z } from "zod"
+import { confirmDeviceChange } from "@/features/auth"
+import { api, post } from "@/shared/api"
+import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
+import {
+  Badge,
+  Brand,
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldError,
+  Input,
+  Label,
+} from "@/shared/ui"
+
+const Scanner = dynamic(() => import("./scanner"), { ssr: false })
+type Confirmation =
+  | { kind: "remove"; device: DeviceInfo }
+  | { kind: "recoverAndRevoke"; device: DeviceInfo }
+  | { kind: "approve"; device: Enrollment }
+  | { kind: "reset" | "replace" }
+type Step = "start" | "code" | "pair" | "recover" | "scan"
+
+function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "signingFingerprint"> }) {
+  const t = useTranslations("devices")
+  return (
+    <dl className="space-y-2 text-sm text-muted-foreground">
+      {(["fingerprint", "signingFingerprint"] as const).map((field) => (
+        <div key={field}>
+          <dt>{t(field)}</dt>
+          <dd className="select-all font-mono text-xs leading-5 text-foreground wrap-anywhere">
+            {device[field].match(/.{1,8}/g)?.join(" ")}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+export function DevicesPage({ initial, name }: { initial: DeviceState; name: string }) {
+  const t = useTranslations("devices")
+  const locale = useLocale()
+  const cache = useQueryClient()
+  const {
+    data: state,
+    refetch,
+    isError,
+  } = useQuery({
+    queryKey: ["devices", initial.userId],
+    queryFn: () => api<DeviceState>("/api/devices"),
+    initialData: initial,
+    staleTime: 0,
+    refetchOnMount: false,
+    refetchOnWindowFocus: true,
+  })
+  const [step, setStep] = useState<Step>("start")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [draft, setDraft] = useState<Draft>()
+  const [label, setLabel] = useState(t("defaultLabel"))
+  const [code, setCode] = useState("")
+  const [revokeId, setRevokeId] = useState("")
+  const [saved, setSaved] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [pairCode, setPairCode] = useState("")
+  const [confirmation, setConfirmation] = useState<Confirmation>()
+  const [missing, setMissing] = useState(false)
+  const trusted = !!state.current && !missing
+  const full = state.devices.length >= 3
+  const replacement = full ? state.devices.find((device) => device.id === revokeId) : undefined
+  const formatDate = (date: string) =>
+    new Date(date).toLocaleString(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Europe/Kyiv",
+    })
+
+  function back() {
+    setStep("start")
+    setError("")
+    setCode("")
+    setRevokeId("")
+    setPairCode("")
+    setSaved(false)
+    setDraft(undefined)
+    setScanning(false)
+    setConfirmation(undefined)
+  }
+
+  async function run(task: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try {
+      await task()
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : ""
+      if (message === "missingVault") setMissing(true)
+      const allowed = [
+        "expired",
+        "badCode",
+        "waiting",
+        "limit",
+        "missingVault",
+        "reauth",
+        "rate_limit",
+        "resetDenied",
+        "invalidKey",
+        "tooEarly",
+        "invalid_passkey",
+        "invalidProof",
+        "rotateNeeded",
+        "identityRequired",
+        "badPair",
+        "device_required",
+      ]
+      setError(t(allowed.includes(message) ? message : "failed"))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function setup(mode: "pair" | "code" | "recover") {
+    void run(async () => {
+      const crypto = await import("@/shared/crypto")
+      const pending = await crypto.begin(initial.userId, label.trim())
+      setDraft(pending)
+      setCode(mode === "code" ? crypto.newRecoveryCode() : "")
+      setStep(mode)
+    })
+  }
+
+  function lookup(value: string) {
+    setScanning(false)
+    void run(async () => {
+      const parts = value.trim().split(":")
+      const [id, fingerprint, signingFingerprint] = parts
+      if (!z.uuid().safeParse(id).success || (parts.length !== 1 && parts.length !== 3))
+        throw new Error("badPair")
+      const device = await post<Enrollment>("/api/devices", { action: "pending", id })
+      if (
+        device.userId !== initial.userId ||
+        device.id !== id ||
+        (parts.length === 3 &&
+          (device.fingerprint !== fingerprint || device.signingFingerprint !== signingFingerprint))
+      ) {
+        throw new Error("badPair")
+      }
+      setConfirmation({ kind: "approve", device })
+    })
+  }
+
+  async function confirm(action: Confirmation, credential: string) {
+    const password = state.hasPasskey ? await confirmDeviceChange() : credential
+    if (!password) throw new Error("reauth")
+    if (action.kind === "approve")
+      await (await import("@/shared/crypto")).approve(action.device, password)
+    else if (action.kind === "recoverAndRevoke") {
+      if (!draft || replacement?.id !== action.device.id) throw new Error("expired")
+      await (await import("@/shared/crypto")).recover(draft, code, { id: action.device.id, password })
+      location.replace("/")
+      return
+    } else if (action.kind === "replace") {
+      if (!draft || !saved) throw new Error("expired")
+      await (await import("@/shared/crypto")).initialize(draft, code, password)
+      location.replace("/")
+      return
+    } else
+      await post("/api/devices", {
+        action: action.kind,
+        id: action.kind === "remove" ? action.device.id : undefined,
+        password,
+      })
+    back()
+    toast.success(t(`${action.kind}Done`))
+    await refetch()
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-5 px-4 py-6 sm:py-12">
+      <header className="flex items-center justify-between gap-2">
+        <Brand />
+        <Button
+          variant="ghost"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              await post("/api/auth/sign-out")
+              cache.clear()
+              try {
+                await (await import("@/features/offline/storage")).clearOffline()
+              } finally {
+                location.replace("/login")
+              }
+            })
+          }
+        >
+          <LogOut aria-hidden="true" />
+          {t("exit")}
+        </Button>
+      </header>
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground wrap-anywhere">{name}</p>
+        <h1 className="font-heading text-3xl font-semibold text-primary">
+          {t(trusted ? "title" : state.first ? "first" : "connect")}
+        </h1>
+        <p className="text-muted-foreground">{t(trusted ? "manageHelp" : "setupHelp")}</p>
+      </div>
+      {isError && <FieldError>{t("failed")}</FieldError>}
+      {state.resetAt && (
+        <Card className="space-y-3 border-warning">
+          <p role="alert" className="text-warning">
+            {t("scheduled", { date: formatDate(state.resetAt) })}
+          </p>
+          {trusted && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await post("/api/devices", { action: "cancel" })
+                  await refetch()
+                })
+              }
+            >
+              {t("cancelReset")}
+            </Button>
+          )}
+          {!trusted && !state.canReset && (
+            <Button variant="outline" disabled={busy} onClick={() => refetch()}>
+              {t("refresh")}
+            </Button>
+          )}
+        </Card>
+      )}
+      <Card className="space-y-4 sm:p-6">
+        <fieldset disabled={busy} className="min-w-0 space-y-4">
+          {step === "start" && trusted && (
+            <>
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="text-success" aria-hidden="true" />
+                <h2>{t("count", { count: state.devices.length })}</h2>
+              </div>
+              <ul className="divide-y border-y">
+                {state.devices.map((device) => (
+                  <li key={device.id} className="space-y-2 py-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Laptop aria-hidden="true" className="size-5 text-primary" />
+                      <strong className="wrap-anywhere">{device.label}</strong>
+                      {device.id === state.current && <Badge variant="success">{t("current")}</Badge>}
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {t("last", { date: formatDate(device.lastSeenAt) })}
+                    </p>
+                    <details>
+                      <summary className="min-h-11 cursor-pointer py-2 text-sm font-medium text-primary">
+                        {t("keys")}
+                      </summary>
+                      <Fingerprints device={device} />
+                    </details>
+                    {device.id !== state.current && (
+                      <Button
+                        variant="outline"
+                        className="text-destructive"
+                        disabled={!state.canRemove}
+                        onClick={() => setConfirmation({ kind: "remove", device })}
+                      >
+                        {t("remove")}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {!state.canRemove && state.devices.length > 1 && (
+                <p className="text-sm text-muted-foreground">{t("tooEarly")}</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() =>
+                    run(async () => {
+                      await (await import("@/shared/crypto")).checkVault(state.current!)
+                      location.replace("/")
+                    })
+                  }
+                >
+                  {t("continue")}
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+                {!full && (
+                  <Button variant="outline" onClick={() => setStep("scan")}>
+                    <ScanLine aria-hidden="true" />
+                    {t("add")}
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+          {step === "start" && !trusted && (
+            <>
+              {missing && <p className="text-warning">{t("missingVault")}</p>}
+              <Field>
+                <Label htmlFor="device-label">{t("label")}</Label>
+                <Input
+                  id="device-label"
+                  autoComplete="off"
+                  maxLength={64}
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              </Field>
+              {state.first ? (
+                <Button disabled={!label.trim()} onClick={() => setup("code")} className="w-full">
+                  <KeyRound aria-hidden="true" />
+                  {t("generate")}
+                </Button>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-3">
+                    {full ? (
+                      <p>{t("limit")}</p>
+                    ) : (
+                      <Button disabled={!label.trim()} onClick={() => setup("pair")}>
+                        <QrCode aria-hidden="true" />
+                        {t("byQR")}
+                      </Button>
+                    )}
+                    <Button disabled={!label.trim()} variant="outline" onClick={() => setup("recover")}>
+                      <KeyRound aria-hidden="true" />
+                      {t("byCode")}
+                    </Button>
+                  </div>
+                  {state.canReset && (
+                    <Button variant="destructive" disabled={!label.trim()} onClick={() => setup("code")}>
+                      {t("replace")}
+                    </Button>
+                  )}
+                  {!state.resetAt && (
+                    <Button variant="link" onClick={() => setConfirmation({ kind: "reset" })}>
+                      {t("lost")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {step === "code" && draft && (
+            <>
+              <h2>{t("code")}</h2>
+              <p>{t("codeHelp")}</p>
+              <code className="block rounded-lg bg-muted p-4 text-lg tracking-wide break-all select-all">
+                {code}
+              </code>
+              <Label className="min-h-11 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-primary"
+                  checked={saved}
+                  onChange={(event) => setSaved(event.target.checked)}
+                />
+                {t("saved")}
+              </Label>
+              <Button
+                className="w-full"
+                disabled={!saved}
+                onClick={() => {
+                  if (!state.first) setConfirmation({ kind: "replace" })
+                  else
+                    void run(async () => {
+                      await (await import("@/shared/crypto")).initialize(draft, code)
+                      location.replace("/")
+                    })
+                }}
+              >
+                {t("finish")}
+              </Button>
+            </>
+          )}
+          {step === "recover" && draft && (
+            <>
+              <Field>
+                <Label htmlFor="recovery-code">{t("code")}</Label>
+                <Input
+                  id="recovery-code"
+                  type="password"
+                  autoComplete="off"
+                  maxLength={64}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </Field>
+              {full && (
+                <fieldset className="min-w-0 space-y-3">
+                  <legend>{t("chooseDevice")}</legend>
+                  {state.devices.map((device) => (
+                    <Label key={device.id} className="min-h-11 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="revoke-device"
+                        className="size-5 shrink-0 accent-primary"
+                        checked={revokeId === device.id}
+                        onChange={() => setRevokeId(device.id)}
+                      />
+                      <span className="wrap-anywhere">
+                        {device.label} · <code>{device.signingFingerprint.slice(0, 8)}</code>
+                        <span className="block text-sm text-muted-foreground">
+                          {t("last", { date: formatDate(device.lastSeenAt) })}
+                        </span>
+                      </span>
+                    </Label>
+                  ))}
+                </fieldset>
+              )}
+              <Button
+                disabled={!code.trim() || (full && !replacement)}
+                onClick={() => {
+                  if (replacement) {
+                    setConfirmation({ kind: "recoverAndRevoke", device: replacement })
+                    return
+                  }
+                  void run(async () => {
+                    await (await import("@/shared/crypto")).recover(draft, code)
+                    location.replace("/")
+                  })
+                }}
+              >
+                {t("recover")}
+              </Button>
+            </>
+          )}
+          {step === "pair" && draft && (
+            <>
+              <p>{t("pairHelp")}</p>
+              <QRCodeSVG
+                className="mx-auto max-w-full"
+                size={216}
+                marginSize={4}
+                title={t("byQR")}
+                value={[draft.device.id, draft.device.fingerprint, draft.device.signingFingerprint].join(
+                  ":",
+                )}
+              />
+              <p className="text-sm">{t("manual")}</p>
+              <code className="block select-all rounded-lg bg-muted p-3 break-all">
+                {draft.device.id}
+              </code>
+              <Fingerprints device={draft.device} />
+              <Button
+                className="w-full"
+                onClick={() =>
+                  run(async () => {
+                    await (await import("@/shared/crypto")).pair(draft)
+                    location.replace("/")
+                  })
+                }
+              >
+                {t("check")}
+              </Button>
+            </>
+          )}
+          {step === "scan" && (
+            <>
+              <p>{t("scanHelp")}</p>
+              {scanning ? (
+                <Scanner
+                  onScan={lookup}
+                  onError={() => {
+                    setScanning(false)
+                    setError(t("camera"))
+                  }}
+                />
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setError("")
+                    setScanning(true)
+                  }}
+                >
+                  <ScanLine aria-hidden="true" />
+                  {t("scan")}
+                </Button>
+              )}
+              <Field>
+                <Label htmlFor="pair-code">{t("manual")}</Label>
+                <Input
+                  id="pair-code"
+                  autoComplete="off"
+                  value={pairCode}
+                  maxLength={180}
+                  onChange={(event) => setPairCode(event.target.value)}
+                />
+              </Field>
+              <Button disabled={!pairCode.trim()} onClick={() => lookup(pairCode)}>
+                {t("lookup")}
+              </Button>
+            </>
+          )}
+          {step !== "start" && (
+            <Button variant="ghost" onClick={back}>
+              {t("back")}
+            </Button>
+          )}
+        </fieldset>
+        {!confirmation && error && <FieldError>{error}</FieldError>}
+        {busy && !confirmation && <output>{t("working")}</output>}
+      </Card>
+      <Dialog
+        open={!!confirmation}
+        onOpenChange={(open) => {
+          if (!open && !busy) {
+            setConfirmation(undefined)
+            setError("")
+          }
+        }}
+      >
+        {confirmation && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t(confirmation.kind)}</DialogTitle>
+              <DialogDescription>{t(`${confirmation.kind}Help`)}</DialogDescription>
+            </DialogHeader>
+            {"device" in confirmation && (
+              <div className="space-y-3">
+                <strong className="wrap-anywhere">{confirmation.device.label}</strong>
+                <Fingerprints device={confirmation.device} />
+              </div>
+            )}
+            <form
+              method="post"
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const password = String(new FormData(event.currentTarget).get("password") ?? "")
+                void run(() => confirm(confirmation, password))
+              }}
+            >
+              {confirmation.kind === "approve" && (
+                <Label className="min-h-11">
+                  <input type="checkbox" className="size-5 shrink-0 accent-primary" required />
+                  {t("matched")}
+                </Label>
+              )}
+              {state.hasPasskey ? (
+                <p>{t("passkey")}</p>
+              ) : (
+                <Field>
+                  <Label htmlFor="confirm-password">{t("password")}</Label>
+                  <Input
+                    id="confirm-password"
+                    name="password"
+                    type="password"
+                    required
+                    maxLength={128}
+                    autoComplete="current-password"
+                  />
+                </Field>
+              )}
+              {error && <FieldError>{error}</FieldError>}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  disabled={busy}
+                  variant="outline"
+                  onClick={() => {
+                    setConfirmation(undefined)
+                    setError("")
+                  }}
+                >
+                  {t("back")}
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={busy}
+                  variant={confirmation.kind === "approve" ? "default" : "destructive"}
+                >
+                  {busy ? t("working") : t(confirmation.kind)}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        )}
+      </Dialog>
+    </main>
+  )
+}

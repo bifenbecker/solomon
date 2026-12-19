@@ -1,0 +1,28 @@
+import { createHmac } from "node:crypto"
+import { isIP } from "node:net"
+import { config } from "../config.ts"
+import { query } from "../db.ts"
+import { HttpError } from "../errors.ts"
+
+export async function limit(key: string, maximum: number) {
+  const bucket = createHmac("sha256", config.authSecret).update(`auth:${key}`).digest("hex")
+  const rows = await query(
+    `INSERT INTO auth_attempts (bucket, attempts, expires_at) VALUES ($1,1,now()+interval '5 minutes')
+     ON CONFLICT (bucket) DO UPDATE SET
+       attempts = CASE WHEN auth_attempts.expires_at <= now() THEN 1 ELSE auth_attempts.attempts+1 END,
+       expires_at = CASE WHEN auth_attempts.expires_at <= now() THEN excluded.expires_at ELSE auth_attempts.expires_at END
+     WHERE auth_attempts.attempts < $2 OR auth_attempts.expires_at <= now()
+     RETURNING attempts`,
+    [bucket, maximum],
+  )
+  if (!rows.length) throw new HttpError(429, "rate_limit")
+}
+
+export async function limitRequest(headers: Headers, action: string, allowed?: ReadonlySet<string>) {
+  if (allowed && !allowed.has(action)) throw new HttpError(404, "not_found")
+  const ip = headers.get("x-forwarded-for")?.split(",").at(-1)?.trim()
+  await limit(`network:${ip && isIP(ip) ? ip : "unknown"}:${action}`, action === "register" ? 12 : 40)
+  await limit("total", 600)
+  await query(`WITH cleanup AS (DELETE FROM auth_confirmations WHERE expires_at <= now())
+               DELETE FROM auth_attempts WHERE expires_at <= now()`)
+}
