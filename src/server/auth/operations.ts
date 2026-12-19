@@ -1,6 +1,8 @@
 import { hashPassword } from "better-auth/crypto"
 import { parsePhoneNumberFromString } from "libphonenumber-js/max"
 import { z } from "zod"
+import type { Actor } from "../access.ts"
+import { unsubscribe } from "../calendar/subscriptions.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { auth, getSessionId, verifyConfirmation } from "./index.ts"
@@ -100,7 +102,8 @@ export async function login(headers: Headers, data: unknown) {
   return success(result, "invalid_login")
 }
 
-export async function logout(headers: Headers) {
+export async function logout(headers: Headers, actor: Actor | null) {
+  if (actor) await unsubscribe(actor)
   return success(await auth.api.signOut({ headers, asResponse: true }), "logout_failed")
 }
 

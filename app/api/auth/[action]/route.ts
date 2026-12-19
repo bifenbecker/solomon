@@ -1,6 +1,6 @@
 import { body, publicRoute } from "@/server/http.ts"
 import { HttpError } from "@/server/errors.ts"
-import { requireActor } from "@/server/session.ts"
+import { currentActor, requireActor } from "@/server/session.ts"
 import { limitRequest } from "@/server/auth/limits.ts"
 import {
   confirmWithKey,
@@ -36,7 +36,13 @@ export const GET = publicRoute(async (req, { action }) => {
 export const POST = publicRoute(async (req, { action }) => {
   const headers = req.headers
   await limitRequest(headers, action, postActions)
-  if (action === "sign-out") return logout(headers)
+  if (action === "sign-out") {
+    const actor = await currentActor(headers).catch((error: unknown) => {
+      if (error instanceof HttpError && error.code === "device_required") return null
+      throw error
+    })
+    return logout(headers, actor)
+  }
   if (headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new HttpError(415, "invalid_input")
   const data = await body(req, 65536)

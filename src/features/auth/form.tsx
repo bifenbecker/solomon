@@ -8,7 +8,8 @@ import { Controller, useForm } from "react-hook-form"
 import PhoneInput, { isPossiblePhoneNumber, type Value } from "react-phone-number-input/input"
 import { z } from "zod"
 import { post } from "@/shared/api"
-import { Button, Field, FieldError, Input, Label } from "@/shared/ui"
+import { Button } from "@/shared/ui/button"
+import { Field, FieldError, Input, Label } from "@/shared/ui/field"
 import { authenticate } from "./passkey"
 import { PasswordInput } from "./password"
 
@@ -46,8 +47,10 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   const submit = handleSubmit(async (values) => {
     setError("")
     try {
-      if (registering) await post("/api/auth/register", { ...values, invited })
-      else await post("/api/auth/login", { phone: values.phone, password: values.password })
+      if (registering) {
+        await post("/api/auth/register", { ...values, invited })
+        sessionStorage.setItem("solomon-new-account", "1")
+      } else await post("/api/auth/login", { phone: values.phone, password: values.password })
       window.location.assign("/")
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : ""

@@ -1,0 +1,311 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { useLocale } from "next-intl"
+import { CalendarDays, Fingerprint, FolderClosed, LockKeyhole, WifiOff } from "lucide-react"
+import { Brand, Button, Card, Textarea } from "@/shared/ui"
+import {
+  connected,
+  dateTime,
+  load,
+  readSnapshot,
+  translate,
+  ttl,
+  valid,
+  watchVault,
+  type Reader,
+} from "@/features/offline/reader"
+
+type Status = "loading" | "locked" | "working" | "expired" | "error" | "off" | "online"
+
+type Enqueue = (caseId: string, clientId: string | undefined, text: string) => Promise<void>
+
+function Composer({
+  card,
+  locale,
+  enqueue,
+}: {
+  card: Reader["data"]["cards"][number]
+  locale: string
+  enqueue: Enqueue
+}) {
+  const t = translate(locale)
+  const [text, setText] = useState("")
+  const [clientId, setClientId] = useState(card.dialogs?.[0]?.clientId ?? "")
+  const [status, setStatus] = useState<"working" | "queued" | "notSaved">()
+  const busy = status === "working"
+  if (!card.dialogs?.length) return null
+  return (
+    <details>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">
+        {t("message")}
+      </summary>
+      <form
+        className="space-y-3 pb-3"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (busy || !text.trim()) return
+          setStatus("working")
+          try {
+            await enqueue(card.id, clientId || undefined, text)
+            setText("")
+            setStatus("queued")
+          } catch {
+            setStatus("notSaved")
+          }
+        }}
+      >
+        <label className="block">
+          {t("dialog")}
+          <select
+            className="mt-1 min-h-11 w-full rounded-lg border bg-background px-2"
+            value={clientId}
+            disabled={busy || card.dialogs.length === 1}
+            onChange={(event) => {
+              setClientId(event.target.value)
+              setStatus(undefined)
+            }}
+          >
+            {card.dialogs.map((dialog) => (
+              <option key={dialog.clientId ?? ""} value={dialog.clientId ?? ""}>
+                {card.role === "client"
+                  ? t("lawyers")
+                  : dialog.clientId
+                    ? t("shared", { name: dialog.name ?? "" })
+                    : t("internal")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Textarea
+          aria-label={t("message")}
+          placeholder={t("message")}
+          maxLength={8000}
+          value={text}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          onChange={(event) => {
+            setText(event.target.value)
+            setStatus(undefined)
+          }}
+        />
+        <p className="text-muted-foreground">{t("signing")}</p>
+        <Button type="submit" disabled={busy || !text.trim()}>
+          {t("enqueue")}
+        </Button>
+        <output className="block">{status && t(status)}</output>
+      </form>
+    </details>
+  )
+}
+
+function Content({ data, locale, enqueue }: { data: Reader["data"]; locale: string; enqueue: Enqueue }) {
+  const t = translate(locale)
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        {t("checked", { date: dateTime(locale, data.checkedAt) })}
+      </p>
+      {!!data.queue.length && (
+        <output className="block rounded-lg border border-warning p-3 text-sm">
+          {t("pending", { count: data.queue.length })}
+        </output>
+      )}
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <Card>
+          <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
+            <CalendarDays aria-hidden="true" className="size-5" />
+            {t("calendar")}
+          </h2>
+          <ul className="divide-y">
+            {data.events.map((event) => (
+              <li key={event.id} className="space-y-1 py-3 text-sm">
+                <time className="font-semibold" dateTime={event.startsAt}>
+                  {dateTime(locale, event.startsAt)}
+                </time>
+                <p>
+                  {event.title || t(event.kind)} {event.caseNumber}
+                </p>
+                <p className="text-muted-foreground">
+                  {[event.court, event.room].filter(Boolean).join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {!data.events.length && <p className="mt-3 text-sm text-muted-foreground">{t("noEvents")}</p>}
+        </Card>
+        <Card>
+          <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
+            <FolderClosed aria-hidden="true" className="size-5" />
+            {t("cases")}
+          </h2>
+          <ul className="divide-y">
+            {data.cards.map((card) => (
+              <li key={card.id} className="space-y-1 py-3 text-sm">
+                <h3 className="font-semibold text-primary">{card.number}</h3>
+                <p>{card.court}</p>
+                <p className="text-muted-foreground">{card.stage}</p>
+                {card.nextHearing && (
+                  <p>
+                    {t("hearing")}: {dateTime(locale, card.nextHearing)}
+                  </p>
+                )}
+                {card.nextDeadline && (
+                  <p>
+                    {t("deadline")}: {dateTime(locale, card.nextDeadline)}
+                  </p>
+                )}
+                {!!card.messages.length && (
+                  <details>
+                    <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">
+                      {t("messages")}
+                    </summary>
+                    <ol className="space-y-2">
+                      {card.messages.map((item, index) => (
+                        <li key={`${item.at}-${index}`} className="rounded-lg bg-muted p-3">
+                          <p className="font-medium">{item.author}</p>
+                          <time className="text-xs text-muted-foreground" dateTime={item.at}>
+                            {dateTime(locale, item.at)}
+                          </time>
+                          <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
+                <Composer card={card} locale={locale} enqueue={enqueue} />
+              </li>
+            ))}
+          </ul>
+          {!data.cards.length && <p className="mt-3 text-sm text-muted-foreground">{t("noCases")}</p>}
+        </Card>
+      </div>
+    </>
+  )
+}
+
+export function OfflinePage() {
+  const [locale, setLocale] = useState(useLocale())
+  const t = translate(locale)
+  const [status, setStatus] = useState<Status>("loading")
+  const [reader, setReader] = useState<Reader>()
+  const data = reader?.data
+  const attempt = useRef(0)
+  function cancel() {
+    attempt.current++
+  }
+  function lock(next: Status = "locked") {
+    cancel()
+    setReader(undefined)
+    setStatus(next)
+  }
+  useEffect(() => {
+    const check = (reconnected = false) => {
+      const current = ++attempt.current
+      void connected(reconnected)
+        .then(async (reachable) => {
+          const row = reachable ? undefined : await load()
+          if (current !== attempt.current) return
+          if (document.cookie.split("; ").includes("locale=ru")) setLocale("ru")
+          setStatus(reachable ? "online" : !row ? "off" : row.stale ? "expired" : "locked")
+        })
+        .catch(() => {
+          if (current === attempt.current) lock("error")
+        })
+    }
+    const reset = () => {
+      lock("loading")
+      check()
+    }
+    const online = () => {
+      lock("loading")
+      check(true)
+    }
+    const hide = () => lock()
+    const unwatch = "BroadcastChannel" in window ? watchVault(reset) : undefined
+    check()
+    window.addEventListener("pagehide", hide)
+    window.addEventListener("online", online)
+    window.addEventListener("offline", reset)
+    return () => {
+      cancel()
+      unwatch?.()
+      window.removeEventListener("pagehide", hide)
+      window.removeEventListener("online", online)
+      window.removeEventListener("offline", reset)
+    }
+  }, [])
+  useEffect(() => {
+    if (!data) return
+    const timer = window.setTimeout(() => lock("expired"), data.checkedAt + ttl - Date.now())
+    const visibility = () => {
+      if (document.hidden || !valid(data.checkedAt)) lock()
+    }
+    document.addEventListener("visibilitychange", visibility)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", visibility)
+    }
+  }, [data])
+  async function unlock() {
+    const current = ++attempt.current
+    setStatus("working")
+    try {
+      const unlocked = await readSnapshot()
+      if (current !== attempt.current) return
+      if (document.hidden || !valid(unlocked.data.checkedAt)) lock()
+      else setReader(unlocked)
+    } catch (error) {
+      if (current !== attempt.current) return
+      const code = error instanceof Error ? error.message : ""
+      lock(code === "expired" || code === "off" || code === "online" ? code : "error")
+    }
+  }
+  const enqueue: Enqueue = async (caseId, clientId, text) => {
+    if (!reader) throw new Error("locked")
+    const current = attempt.current
+    const active = () => current === attempt.current && !document.hidden
+    const next = await reader.queue(caseId, clientId, text, active)
+    if (active()) setReader({ ...reader, data: next })
+  }
+  return (
+    <main
+      id="solomon-offline"
+      lang={locale}
+      className="mx-auto max-w-5xl space-y-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] [overflow-wrap:anywhere]"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <Brand />
+        {data && (
+          <Button variant="outline" onClick={() => lock()}>
+            <LockKeyhole aria-hidden="true" />
+            {t("lock")}
+          </Button>
+        )}
+      </header>
+      <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold text-primary">
+        <WifiOff aria-hidden="true" className="size-5" />
+        {t("title")}
+      </h1>
+      {data ? (
+        <Content data={data} locale={locale} enqueue={enqueue} />
+      ) : (
+        <Card className="max-w-xl space-y-4">
+          <output className="block">{t(status)}</output>
+          <div className="flex flex-wrap gap-2">
+            {(status === "locked" || status === "error") && (
+              <Button onClick={unlock}>
+                <Fingerprint aria-hidden="true" />
+                {t("unlock")}
+              </Button>
+            )}
+            <Button variant="outline" asChild>
+              <a href="/settings#offline">{t("reconnect")}</a>
+            </Button>
+          </div>
+        </Card>
+      )}
+    </main>
+  )
+}

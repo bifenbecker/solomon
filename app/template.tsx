@@ -5,7 +5,6 @@ export default async function Template({ children }: { children: React.ReactNode
   const locale = (await cookies()).get("locale")?.value === "ru" ? "ru" : "uk"
   const section = (await headers()).get("x-section") ?? ""
   const sections: Record<string, string[]> = {
-    "": ["auth"],
     login: ["auth"],
     register: ["auth"],
     devices: ["auth", "devices"],

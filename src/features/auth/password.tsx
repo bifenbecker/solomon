@@ -3,7 +3,8 @@
 import { useState, type ComponentProps } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { Button, Input } from "@/shared/ui"
+import { Button } from "@/shared/ui/button"
+import { Input } from "@/shared/ui/field"
 
 export function PasswordInput(props: ComponentProps<"input">) {
   const t = useTranslations("auth")

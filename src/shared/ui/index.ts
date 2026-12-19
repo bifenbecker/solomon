@@ -1,6 +1,5 @@
 export { Brand } from "./brand"
 export { Button, buttonVariants } from "./button"
-export { Calendar } from "./calendar"
 export * from "./dialog"
 export {
   Field,

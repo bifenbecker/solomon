@@ -181,7 +181,7 @@ function Profile({ mobile = false }: { mobile?: boolean }) {
     <Link
       href="/settings"
       title={t("settings")}
-      aria-label={`${name}, ${t("settings")}`}
+      aria-label={`${initials} · ${name}, ${t("settings")}`}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex min-w-0 shrink-0 items-center justify-center gap-3 rounded-lg text-primary transition-colors hover:bg-muted",
