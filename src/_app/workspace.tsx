@@ -4,7 +4,9 @@ import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
 import { SessionContext, type Actor } from "@/shared/session"
 import { Shell } from "@/widgets/shell"
-import { clearOffline } from "@/features/offline/storage"
+import { toast } from "sonner"
+import { OfflineSync, clearOffline } from "@/features/offline"
+import { invalidate } from "@/features/offline/storage"
 
 export function Workspace({ actor, children }: { actor: Actor; children: ReactNode }) {
   const cache = useQueryClient()
@@ -14,6 +16,13 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     if (sessionStorage.getItem("solomon-invite") && ["/", "/cases"].includes(location.pathname)) {
       location.replace("/invite")
       return
+    }
+    if (sessionStorage.getItem("solomon-new-account")) {
+      sessionStorage.removeItem("solomon-new-account")
+      toast(t("keyHint"), {
+        duration: 12000,
+        action: { label: t("keyAction"), onClick: () => location.assign("/settings") },
+      })
     }
     let active = true
     let reconnect = false
@@ -37,13 +46,14 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
         topics.add("invite")
       }
       if (topics.has("cases")) {
+        topics.add("notifications")
         topics.add("calendar")
         topics.add("materials")
         topics.add("mcp")
       }
       if (topics.has("calendar")) topics.add("cases")
       if (topics.has("cases")) topics.add("registry")
-      if (topics.has("cases") || topics.has("notifications")) topics.add("today")
+      if (topics.has("registry") || topics.has("notifications")) topics.add("today")
       for (const topic of topics) void cache.invalidateQueries({ queryKey: [topic] })
     }
     source.onerror = () => {
@@ -63,21 +73,29 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     }
     source.onopen = () => {
       setDisconnected(false)
-      if (reconnect) void cache.invalidateQueries()
+      if (reconnect) {
+        window.dispatchEvent(new CustomEvent("solomon:invalidate", { detail: "reconnect" }))
+        void cache.invalidateQueries()
+      }
       reconnect = false
     }
     source.addEventListener("expired", expire)
-    source.addEventListener("role", () => location.reload())
+    source.addEventListener("role", () => {
+      source.close()
+      cache.clear()
+      void invalidate(actor.deviceId).finally(() => location.reload())
+    })
     window.addEventListener("solomon:expired", expire)
     return () => {
       active = false
       source.close()
       window.removeEventListener("solomon:expired", expire)
     }
-  }, [cache])
+  }, [cache, actor.deviceId, t])
   return (
     <SessionContext value={actor}>
       <Shell>
+        <OfflineSync />
         {disconnected && (
           <output className="mb-4 block rounded-lg border border-warning bg-card p-3 text-warning">
             {t("reconnecting")}

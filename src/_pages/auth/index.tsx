@@ -4,8 +4,10 @@ import Link from "next/link"
 import { useSyncExternalStore } from "react"
 import { Languages, MailOpen } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
-import { AuthForm } from "@/features/auth"
-import { Brand, Button, Card } from "@/shared/ui"
+import { AuthForm } from "@/features/auth/form"
+import { Brand } from "@/shared/ui/brand"
+import { Button } from "@/shared/ui/button"
+import { Card } from "@/shared/ui/surfaces"
 
 function storedInvitation() {
   try {
@@ -37,14 +39,13 @@ export function AuthPage({ registering, invited }: { registering: boolean; invit
             variant="ghost"
             className="px-2.5"
             lang={other}
-            aria-label={other === "ru" ? "Русский" : "Українська"}
             onClick={() => {
               document.cookie = `locale=${other}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`
               location.reload()
             }}
           >
             <Languages aria-hidden="true" className="size-5" />
-            {other === "ru" ? "Рус" : "Укр"}
+            {other === "ru" ? "Русский" : "Українська"}
           </Button>
         </header>
         <Card className="rounded-2xl px-5 pt-6 pb-3 sm:px-9 sm:pt-8 sm:pb-5">
