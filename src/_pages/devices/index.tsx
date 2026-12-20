@@ -98,10 +98,18 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   const [confirmation, setConfirmation] = useState<Confirmation>()
   const [missing, setMissing] = useState(false)
   const trusted = !!state.current && !missing
+  const recoveryCode = state.strict ? null : code
+  const [title, help] = trusted
+    ? ["title", "manageHelp"]
+    : !state.first
+      ? ["connect", "setupHelp"]
+      : state.strict
+        ? ["strictFirst", "strictHelp"]
+        : ["first", "firstHelp"]
   const full = state.devices.length >= 3
   const replacement = full ? state.devices.find((device) => device.id === revokeId) : undefined
   useEffect(() => {
-    if (!state.first) return
+    if (!state.first || state.strict) return
     let active = true
     void import("@/shared/crypto")
       .then(({ newRecoveryCode }) => {
@@ -113,7 +121,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
     return () => {
       active = false
     }
-  }, [state.first])
+  }, [state.first, state.strict])
   const formatDate = (date: string) =>
     new Date(date).toLocaleString(locale, {
       dateStyle: "medium",
@@ -161,9 +169,11 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
         "device_required",
       ]
       const detail =
-        reason instanceof ApiProblem && reason.detail
-          ? reason.detail
-          : t(allowed.includes(message) ? message : "failed")
+        message === "limit" && state.strict
+          ? t("strictLimit")
+          : reason instanceof ApiProblem && reason.detail
+            ? reason.detail
+            : t(allowed.includes(message) ? message : "failed")
       setError(detail)
       toast.error(detail, { id: "device-action" })
     } finally {
@@ -171,11 +181,20 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
     }
   }
 
-  function setup(mode: "pair" | "code" | "recover") {
+  function setup(mode: "first" | "pair" | "code" | "recover") {
     void run(async () => {
       const crypto = await import("@/shared/crypto")
       const pending = await crypto.begin(initial.userId, deviceName(t("defaultLabel")))
+      if (mode === "first") {
+        await crypto.initialize(pending, recoveryCode)
+        location.replace("/")
+        return
+      }
       setDraft(pending)
+      if (mode === "code" && state.strict) {
+        setConfirmation({ kind: "replace" })
+        return
+      }
       setCode(mode === "code" ? crypto.newRecoveryCode() : "")
       setStep(mode)
     })
@@ -212,8 +231,8 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
       location.replace("/")
       return
     } else if (action.kind === "replace") {
-      if (!draft || !saved) throw new Error("expired")
-      await (await import("@/shared/crypto")).initialize(draft, code, password)
+      if (!draft || (!state.strict && !saved)) throw new Error("expired")
+      await (await import("@/shared/crypto")).initialize(draft, recoveryCode, password)
       location.replace("/")
       return
     } else
@@ -247,12 +266,8 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
       </header>
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground wrap-anywhere">{name}</p>
-        <h1 className="font-heading text-3xl font-semibold text-primary">
-          {t(trusted ? "title" : state.first ? "first" : "connect")}
-        </h1>
-        <p className="text-muted-foreground">
-          {t(trusted ? "manageHelp" : state.first ? "firstHelp" : "setupHelp")}
-        </p>
+        <h1 className="font-heading text-3xl font-semibold text-primary">{t(title)}</h1>
+        <p className="text-muted-foreground">{t(help)}</p>
       </div>
       {isError && <FieldError>{t("failed")}</FieldError>}
       {state.resetAt && (
@@ -349,17 +364,19 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
               <p className="text-sm">{t("privateWindow")}</p>
               <div className="flex flex-col gap-3">
                 {full ? (
-                  <p>{t("limit")}</p>
+                  <p>{t(state.strict ? "strictLimit" : "limit")}</p>
                 ) : (
                   <Button onClick={() => setup("pair")}>
                     <QrCode aria-hidden="true" />
                     {t("byQR")}
                   </Button>
                 )}
-                <Button variant="outline" onClick={() => setup("recover")}>
-                  <KeyRound aria-hidden="true" />
-                  {t("byCode")}
-                </Button>
+                {!state.strict && (
+                  <Button variant="outline" onClick={() => setup("recover")}>
+                    <KeyRound aria-hidden="true" />
+                    {t("byCode")}
+                  </Button>
+                )}
               </div>
               {state.canReset && (
                 <Button variant="destructive" onClick={() => setup("code")}>
@@ -368,12 +385,13 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
               )}
               {!state.resetAt && (
                 <Button variant="link" onClick={() => setConfirmation({ kind: "reset" })}>
-                  {t("lost")}
+                  {t(state.strict ? "strictLost" : "lost")}
                 </Button>
               )}
             </>
           )}
           {state.first &&
+            !state.strict &&
             !code &&
             (loadFailed ? (
               <>
@@ -383,56 +401,53 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
             ) : (
               <output>{t("working")}</output>
             ))}
-          {((state.first && code) || (step === "code" && draft)) && (
+          {((state.first && (code || state.strict)) || (step === "code" && draft)) && (
             <>
-              <h2 className="font-heading text-xl font-semibold text-primary">{t("code")}</h2>
-              <code
-                className="block rounded-lg bg-muted p-4 text-lg tracking-wide wrap-anywhere select-all"
-                dir="ltr"
-              >
-                {code}
-              </code>
-              <Button
-                type="button"
-                className="w-full"
-                variant="outline"
-                disabled={!code}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(code)
-                    toast.success(t("copied"))
-                  } catch {
-                    toast.error(t("copyFailed"))
-                  }
-                }}
-              >
-                <Copy aria-hidden="true" />
-                {t("copy")}
-              </Button>
-              <p>{t("codeHelp")}</p>
+              {!state.strict && (
+                <>
+                  <h2 className="font-heading text-xl font-semibold text-primary">{t("code")}</h2>
+                  <code
+                    className="block rounded-lg bg-muted p-4 text-lg tracking-wide wrap-anywhere select-all"
+                    dir="ltr"
+                  >
+                    {code}
+                  </code>
+                  <Button
+                    type="button"
+                    className="w-full"
+                    variant="outline"
+                    disabled={!code}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(code)
+                        toast.success(t("copied"))
+                      } catch {
+                        toast.error(t("copyFailed"))
+                      }
+                    }}
+                  >
+                    <Copy aria-hidden="true" />
+                    {t("copy")}
+                  </Button>
+                  <p>{t("codeHelp")}</p>
+                </>
+              )}
               <p className="text-sm text-muted-foreground">{t("privateWindow")}</p>
-              <Label className="min-h-11 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="size-5 shrink-0 accent-primary"
-                  checked={saved}
-                  onChange={(event) => setSaved(event.target.checked)}
-                />
-                {t("saved")}
-              </Label>
+              {!state.strict && (
+                <Label className="min-h-11 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-primary"
+                    checked={saved}
+                    onChange={(event) => setSaved(event.target.checked)}
+                  />
+                  {t("saved")}
+                </Label>
+              )}
               <Button
                 className="w-full"
-                disabled={!saved || !code}
-                onClick={() => {
-                  if (!state.first) setConfirmation({ kind: "replace" })
-                  else
-                    void run(async () => {
-                      const crypto = await import("@/shared/crypto")
-                      const first = await crypto.begin(initial.userId, deviceName(t("defaultLabel")))
-                      await crypto.initialize(first, code)
-                      location.replace("/")
-                    })
-                }}
+                disabled={!state.strict && (!saved || !code)}
+                onClick={() => (state.first ? setup("first") : setConfirmation({ kind: "replace" }))}
               >
                 {t(busy ? "working" : state.first ? "finishFirst" : "finish")}
               </Button>
@@ -511,7 +526,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
                 className="w-full"
                 onClick={() =>
                   run(async () => {
-                    await (await import("@/shared/crypto")).pair(draft)
+                    await (await import("@/shared/crypto")).pair(draft, state.strict)
                     location.replace("/")
                   })
                 }
@@ -580,7 +595,13 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{t(confirmation.kind)}</DialogTitle>
-              <DialogDescription>{t(`${confirmation.kind}Help`)}</DialogDescription>
+              <DialogDescription>
+                {t(
+                  state.strict && confirmation.kind === "replace"
+                    ? "strictReplaceHelp"
+                    : `${confirmation.kind}Help`,
+                )}
+              </DialogDescription>
             </DialogHeader>
             {"device" in confirmation && (
               <div className="space-y-3">

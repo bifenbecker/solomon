@@ -34,6 +34,7 @@ const registration = credentials.extend({
   firstName: name,
   lastName: name,
   consent: z.literal(true),
+  recoveryMode: z.enum(["backup", "strict"]).default("backup"),
   invited: z.boolean(),
 })
 const encoded = z
@@ -87,6 +88,7 @@ export async function register(headers: Headers, data: unknown) {
       phoneNumber: input.phone,
       password: input.password,
       lawyer: !input.invited,
+      strictMode: input.recoveryMode === "strict",
     },
   })
   if (result.status === 422) {

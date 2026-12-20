@@ -54,33 +54,38 @@ export function newRecoveryCode() {
   return Array.from({ length: 5 }, () => crypto.randomUUID().slice(0, 8)).join("-")
 }
 
-type Recovery = { publicKey: string; backup: string; password?: string }
+type Recovery = { publicKey: string; backup: string }
 type Replacement = { id: string; password: string }
+type Activation =
+  | { kind: "initialize"; recovery: { publicKey: null; backup: null; password?: string } }
+  | { kind: "initialize"; recovery: Recovery & { password?: string }; privateKey: PrivateKey }
+  | { kind: "recover"; publicKey: string; privateKey: PrivateKey; replacement?: Replacement }
+  | { kind: "pair"; publicKey: string | null }
 type Release = {
   history?: { backup: string; fingerprint: string }[]
   transfer?: string
   signingKey?: string
 }
 
-async function finish(
-  draft: Draft,
-  recoveryKey: string,
-  recoveryPrivate?: PrivateKey,
-  { recovery, replacement }: { recovery?: Recovery; replacement?: Replacement } = {},
-) {
+async function finish(draft: Draft, activation: Activation) {
   const { device, encryption, signing, secret } = draft
+  const recoveryKey =
+    activation.kind === "initialize" ? activation.recovery.publicKey : activation.publicKey
+  const replacement = activation.kind === "recover" ? activation.replacement : undefined
   const subject = replacement ? { ...device, id: `${device.id}:replace:${replacement.id}` } : device
-  const encryptionKeys = await checkedKey(recoveryKey)
+  const encryptionKeys = recoveryKey === null ? null : await checkedKey(recoveryKey)
   const future = await Promise.all(Array.from({ length: 6 }, generate))
   const all = [encryption, ...future.map((pair) => pair.privateKey)]
   const [current, ...reserves] = await Promise.all(
     all.map(async (key) => ({
       publicKey: key.toPublic().armor(),
-      backup: await encrypt({
-        message: await createMessage({ text: key.armor() }),
-        encryptionKeys,
-        config: profile,
-      }),
+      backup: encryptionKeys
+        ? await encrypt({
+            message: await createMessage({ text: key.armor() }),
+            encryptionKeys,
+            config: profile,
+          })
+        : null,
     })),
   )
   const vault = {
@@ -96,16 +101,18 @@ async function finish(
     action: "finish",
     id: device.id,
     signature: await proof(device, signing, "enroll"),
-    recoveryProof: recoveryPrivate ? await proof(subject, recoveryPrivate, "recover") : undefined,
+    recoveryProof:
+      "privateKey" in activation ? await proof(subject, activation.privateKey, "recover") : undefined,
     backup: current.backup,
     reserves,
-    recovery,
+    recovery: activation.kind === "initialize" ? activation.recovery : undefined,
     replacement,
   })
-  if (!recovery) {
-    vault.history = recoveryPrivate
-      ? await restore(release, recoveryPrivate)
-      : await acceptTransfer(draft, release, encryptionKeys.getFingerprint())
+  if (activation.kind !== "initialize") {
+    vault.history =
+      activation.kind === "recover"
+        ? await restore(release, activation.privateKey)
+        : await acceptTransfer(draft, release, encryptionKeys?.getFingerprint() ?? null)
     await saveVault(vault, secret)
   }
   await checkVault(device.id)
@@ -115,9 +122,13 @@ export async function checkVault(id: string) {
   if ((await unlockVault()).id !== id) throw new Error("missingVault")
 }
 
-export async function initialize(draft: Draft, code: string, password?: string) {
+export async function initialize(draft: Draft, code: string | null, password?: string) {
+  if (code === null)
+    return finish(draft, { kind: "initialize", recovery: { publicKey: null, backup: null, password } })
   const { privateKey, publicKey } = await generate()
-  await finish(draft, publicKey.armor(), privateKey, {
+  await finish(draft, {
+    kind: "initialize",
+    privateKey,
     recovery: {
       publicKey: publicKey.armor(),
       backup: await protect(privateKey.armor(), code),
@@ -133,7 +144,7 @@ export async function recover(draft: Draft, code: string, replacement?: Replacem
   })
   const key = await readPrivateKey({ armoredKey, config: profile })
   await checkedKey(account.publicKey, key.getFingerprint())
-  await finish(draft, account.publicKey, key, { replacement })
+  await finish(draft, { kind: "recover", publicKey: account.publicKey, privateKey: key, replacement })
 }
 
 async function restore(account: Release, key: PrivateKey) {
@@ -176,15 +187,20 @@ export async function approve(device: Enrollment, password: string) {
   })
 }
 
-export async function pair(draft: Draft) {
-  const { recoveryKey } = await post<{ recoveryKey: string }>("/api/devices", {
+export async function pair(draft: Draft, strict: boolean) {
+  const { recoveryKey } = await post<{ recoveryKey: string | null }>("/api/devices", {
     action: "claim",
     id: draft.device.id,
   })
-  await finish(draft, recoveryKey)
+  if ((recoveryKey === null) !== strict) throw new Error("invalidProof")
+  await finish(draft, { kind: "pair", publicKey: recoveryKey })
 }
 
-async function acceptTransfer(draft: Draft, { signingKey, transfer }: Release, fingerprint: string) {
+async function acceptTransfer(
+  draft: Draft,
+  { signingKey, transfer }: Release,
+  fingerprint: string | null,
+) {
   if (!transfer || !signingKey) throw new Error("invalidProof")
   const result = await decrypt({
     message: await readMessage({ armoredMessage: transfer, config: profile }),
@@ -200,9 +216,14 @@ async function acceptTransfer(draft: Draft, { signingKey, transfer }: Release, f
       id: z.literal(draft.device.id),
       userId: z.literal(draft.device.userId),
       history: historyKeys.min(1),
-      recoveryKey: z.string().max(8192),
+      recoveryKey: z.string().max(8192).nullable(),
     })
     .parse(JSON.parse(result.data))
-  await checkedKey(payload.recoveryKey, fingerprint)
+  if (fingerprint === null) {
+    if (payload.recoveryKey !== null) throw new Error("invalidProof")
+  } else {
+    if (!payload.recoveryKey) throw new Error("invalidProof")
+    await checkedKey(payload.recoveryKey, fingerprint)
+  }
   return payload.history
 }

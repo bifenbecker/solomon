@@ -41,9 +41,14 @@ const commands = z.discriminatedUnion("action", [
     action: z.literal("finish"),
     id,
     signature,
-    backup,
-    reserves: z.array(z.object({ publicKey: key, backup })).length(6),
-    recovery: z.object({ publicKey: key, backup, password: password.optional() }).optional(),
+    backup: backup.nullable(),
+    reserves: z.array(z.object({ publicKey: key, backup: backup.nullable() })).length(6),
+    recovery: z
+      .union([
+        z.object({ publicKey: key, backup, password: password.optional() }),
+        z.object({ publicKey: z.null(), backup: z.null(), password: password.optional() }),
+      ])
+      .optional(),
     recoveryProof: signature.optional(),
     replacement: z.strictObject({ id, password }).optional(),
   }),
@@ -93,7 +98,7 @@ async function begin(userId: string, session: string, input: Extract<Command, { 
   const secret = randomBytes(32).toString("base64url")
   return transaction(async (q) => {
     await q("DELETE FROM device_enrollment WHERE expires_at < now() OR session_id=$1", [session])
-    const [device] = await q(
+    const [device] = await q<{ id: string }>(
       `INSERT INTO device_enrollment
       (user_id,session_id,label,public_key,fingerprint,signing_key,signing_fingerprint,unlock_secret)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -132,6 +137,13 @@ async function trusted(q: typeof query, userId: string, deviceId: string | null)
   )
   if (!actor) throw new HttpError(403, "device_required")
   return actor
+}
+
+async function approvedTransfer(q: typeof query, device: Pending) {
+  if (!device.approvedBy || !device.transfer) throw new HttpError(409, "waiting")
+  const actor = await trusted(q, device.userId, device.approvedBy)
+  if (actor.fingerprint !== device.approvedFingerprint) throw new HttpError(409, "expired")
+  return { id: device.approvedBy, transfer: device.transfer, signingKey: actor.signingKey }
 }
 
 async function advance(q: typeof query, id: string) {
@@ -177,9 +189,21 @@ async function revokeDevice(q: typeof query, userId: string, id: string) {
   await q("DELETE FROM device_enrollment WHERE approved_by=$1", [id])
 }
 
-async function finish(q: typeof query, device: Pending, input: Extract<Command, { action: "finish" }>) {
+async function finish(
+  q: typeof query,
+  device: Pending,
+  input: Extract<Command, { action: "finish" }>,
+  strict: boolean,
+) {
   const { userId } = device
-  const [account] = await q<{ publicKey: string; ready: boolean }>(
+  if (
+    (input.backup === null) !== strict ||
+    input.reserves.some((row) => (row.backup === null) !== strict) ||
+    (input.recovery && (input.recovery.publicKey === null) !== strict) ||
+    (strict && input.recoveryProof)
+  )
+    throw new HttpError(403, "invalidProof")
+  const [account] = await q<{ publicKey: string | null; ready: boolean | null }>(
     `SELECT public_key AS "publicKey",reset_at <= now() AS ready FROM device_recovery WHERE user_id=$1 FOR UPDATE`,
     [userId],
   )
@@ -191,7 +215,11 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
   if (!session) throw new HttpError(401, "unauthorized")
   let release: object = {}
   if (input.recovery) {
-    const { key } = await validateKey(input.recovery.publicKey)
+    const key = input.recovery.publicKey ? (await validateKey(input.recovery.publicKey)).key : null
+    if (key !== null) {
+      if (!input.recoveryProof) throw new HttpError(403, "invalidProof")
+      await verify(device, key, input.recoveryProof, "recover")
+    }
     if (account) {
       if (!account.ready || !input.recovery.password) throw new HttpError(403, "resetDenied")
       await requireNewApproval(q, userId)
@@ -203,16 +231,15 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
       await q(`DELETE FROM "session" WHERE "userId"=$1 AND id<>$2`, [userId, device.session])
       await q("DELETE FROM device_recovery WHERE user_id=$1", [userId])
     }
-    if (!input.recoveryProof) throw new HttpError(403, "invalidProof")
-    await verify(device, key, input.recoveryProof, "recover")
     await q("INSERT INTO device_recovery(user_id,public_key,backup) VALUES ($1,$2,$3)", [
       userId,
       key,
       input.recovery.backup,
     ])
   } else {
-    if (!account) throw new HttpError(403, "invalidProof")
+    if (!account || (account.publicKey === null) !== strict) throw new HttpError(403, "invalidProof")
     if (input.recoveryProof) {
+      if (!account.publicKey) throw new HttpError(403, "invalidProof")
       const target = input.replacement?.id
       const subject = target ? { ...device, id: `${device.id}:replace:${target}` } : device
       await verify(subject, account.publicKey, input.recoveryProof, "recover")
@@ -233,11 +260,9 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
       release = { history }
       for (const row of live) if (row.id !== target) await advance(q, row.id)
     } else {
-      if (!device.approvedBy || !device.transfer) throw new HttpError(409, "waiting")
-      const actor = await trusted(q, userId, device.approvedBy)
-      if (actor.fingerprint !== device.approvedFingerprint) throw new HttpError(409, "expired")
-      await advance(q, device.approvedBy)
-      release = { transfer: device.transfer, signingKey: actor.signingKey }
+      const { id, transfer, signingKey } = await approvedTransfer(q, device)
+      await advance(q, id)
+      release = { transfer, signingKey }
     }
   }
   const existing = await q(`SELECT id FROM devices WHERE user_id=$1 AND ${active}`, [userId])
@@ -270,8 +295,9 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
   const current = await getDevice(headers, userId, session)
   if (input.action === "begin") return begin(userId, session, input)
   if (input.action === "history") {
-    const [account] = await query(
-      `SELECT public_key AS "publicKey",backup FROM device_recovery WHERE user_id=$1`,
+    const [account] = await query<{ publicKey: string; backup: string }>(
+      `SELECT r.public_key AS "publicKey",r.backup FROM device_recovery r JOIN "user" u ON u.id=r.user_id
+       WHERE r.user_id=$1 AND NOT u."strictMode" AND r.backup IS NOT NULL`,
       [userId],
     )
     if (!account) throw new HttpError(404, "not_found")
@@ -287,7 +313,11 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
         : null
   if (credential && !(await verifyPassword(headers, credential))) throw new HttpError(403, "reauth")
   return transaction(async (q) => {
-    await q('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [userId])
+    const [user] = await q<{ strictMode: boolean }>(
+      'SELECT "strictMode" FROM "user" WHERE id=$1 FOR UPDATE',
+      [userId],
+    )
+    if (!user) throw new HttpError(401, "unauthorized")
     await expireDevices(userId, q)
     if (input.action === "cancel" || input.action === "reset") {
       if (input.action === "cancel") await trusted(q, userId, current)
@@ -315,13 +345,14 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
     const device = await pending(q, userId, input.id)
     if (input.action === "claim" || input.action === "finish") {
       if (device.session !== session) throw new HttpError(403, "forbidden")
-      if (input.action === "finish") return finish(q, device, input)
-      if (!device.approvedBy || !device.transfer) throw new HttpError(409, "waiting")
-      await trusted(q, userId, device.approvedBy)
-      const [account] = await q(
+      if (input.action === "finish") return finish(q, device, input, user.strictMode)
+      await approvedTransfer(q, device)
+      const [account] = await q<{ recoveryKey: string | null }>(
         `SELECT public_key AS "recoveryKey" FROM device_recovery WHERE user_id=$1`,
         [userId],
       )
+      if (!account || (account.recoveryKey === null) !== user.strictMode)
+        throw new HttpError(403, "invalidProof")
       return account
     }
     const actor = await trusted(q, userId, current)

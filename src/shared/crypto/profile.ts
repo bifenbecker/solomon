@@ -19,6 +19,7 @@ export type DeviceState = {
   devices: DeviceInfo[]
   resetAt: string | null
   first: boolean
+  strict: boolean
   canRemove: boolean
   canReset: boolean
   hasPasskey: boolean

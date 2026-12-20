@@ -11,7 +11,7 @@ const vaultSchema = z.object({
   signing: z.string(),
   own: historyKeys.min(1),
   history: historyKeys,
-  recoveryKey: z.string(),
+  recoveryKey: z.string().nullable(),
 })
 
 type Vault = z.infer<typeof vaultSchema>
