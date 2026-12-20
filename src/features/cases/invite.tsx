@@ -25,11 +25,27 @@ export function InviteMember({ caseId }: { caseId: string }) {
   const locale = useLocale()
   const [role, setRole] = useState<"lawyer" | "client">("client")
   const [copied, setCopied] = useState("")
+  const [open, setOpen] = useState(false)
   const invite = useMutation({
     mutationFn: () => post<{ code: string; expiresAt: string }>("/api/invites", { caseId, role }),
     gcTime: 0,
   })
   const link = invite.data ? `${location.origin}/invite#${invite.data.code}` : ""
+  const revoke = useMutation({
+    mutationFn: (code: string) => post("/api/invites", { caseId, code }, "DELETE"),
+    gcTime: 0,
+    onSuccess() {
+      toast.success(t("inviteRevoked"))
+      close()
+    },
+  })
+  function close() {
+    setOpen(false)
+    invite.reset()
+    revoke.reset()
+    setCopied("")
+    setRole("client")
+  }
   async function copy(value: string) {
     try {
       await navigator.clipboard.writeText(value)
@@ -40,15 +56,7 @@ export function InviteMember({ caseId }: { caseId: string }) {
     }
   }
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          invite.reset()
-          setCopied("")
-          setRole("client")
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <DialogTrigger asChild>
         <Button>
           <UserPlus />
@@ -134,12 +142,44 @@ export function InviteMember({ caseId }: { caseId: string }) {
                 {t("actionError")}
               </p>
             )}
-            <Button disabled={invite.isPending} onClick={() => invite.mutate()}>
+            <Button disabled={invite.isPending || revoke.isPending} onClick={() => invite.mutate()}>
               <Link2 />
               {invite.isPending ? t("working") : t("generate")}
             </Button>
           </>
         )}
+        <details>
+          <summary className="cursor-pointer py-3 text-sm font-medium">{t("revokeInvite")}</summary>
+          <form
+            className="grid gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const code = String(new FormData(event.currentTarget).get("code")).trim().split("#").pop()
+              if (code && window.confirm(t("revokeConfirm"))) revoke.mutate(code)
+            }}
+          >
+            <label htmlFor="revoke-code" className="text-sm">
+              {t("revokeCode")}
+            </label>
+            <Input
+              id="revoke-code"
+              name="code"
+              required
+              maxLength={512}
+              autoComplete="off"
+              spellCheck={false}
+              defaultValue={invite.data?.code}
+            />
+            {revoke.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {t(revoke.error.message === "invalid_invite" ? "previewError" : "actionError")}
+              </p>
+            )}
+            <Button variant="destructive" disabled={revoke.isPending || invite.isPending}>
+              {t("revokeInvite")}
+            </Button>
+          </form>
+        </details>
       </DialogContent>
     </Dialog>
   )

@@ -5,16 +5,13 @@ import { useSyncExternalStore } from "react"
 import { Languages, MailOpen } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { AuthForm } from "@/features/auth/form"
+import { readSession } from "@/shared/session"
 import { Brand } from "@/shared/ui/brand"
 import { Button } from "@/shared/ui/button"
 import { Card } from "@/shared/ui/surfaces"
 
 function storedInvitation() {
-  try {
-    return !!sessionStorage.getItem("solomon-invite")
-  } catch {
-    return false
-  }
+  return !!readSession("solomon-invite")
 }
 
 function subscribe(notify: () => void) {

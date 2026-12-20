@@ -39,6 +39,7 @@ async function deliver(row: Delivery) {
       payload,
       {
         TTL: row.ttl,
+        topic: row.notification_id.replaceAll("-", ""),
         urgency: row.urgent ? "high" : "normal",
         timeout: 8000,
         vapidDetails: {
@@ -70,13 +71,14 @@ export async function runReminders(): Promise<void> {
   const deadline = performance.now() + 50_000
   await query(
     `WITH upcoming AS (
-       SELECT id,kind,case_id,user_id,starts_at,created_at,reminders FROM events
+       SELECT id,kind,case_id,user_id,starts_at,reminders,
+         coalesce(scheduled_at,created_at) AS scheduled_at FROM events
        WHERE starts_at > now() AND starts_at <= now() + interval '24 hours' FOR SHARE
      ), due AS (
        SELECT e.*,r.minutes FROM upcoming e
        JOIN LATERAL (
          SELECT min(minutes) AS minutes FROM unnest(e.reminders) minutes
-         WHERE e.starts_at - minutes * interval '1 minute' BETWEEN e.created_at - interval '1 minute' AND now()
+         WHERE e.starts_at - minutes * interval '1 minute' BETWEEN e.scheduled_at - interval '1 minute' AND now()
        ) r ON r.minutes IS NOT NULL
      ), recipients AS (
        SELECT e.id,e.kind,e.starts_at,e.case_id,e.minutes,e.user_id FROM due e

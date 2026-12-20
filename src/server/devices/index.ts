@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
+import { getSessionId } from "../auth/index.ts"
 import { config } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
@@ -31,7 +32,11 @@ export async function expireDevices(userId: string, q = query) {
   )
 }
 
-export async function getDevice(headers: Headers, userId: string): Promise<string | null> {
+export async function getDevice(
+  headers: Headers,
+  userId: string,
+  session: string,
+): Promise<string | null> {
   const name = cookie(userId) + "="
   const token = headers
     .get("cookie")
@@ -40,10 +45,12 @@ export async function getDevice(headers: Headers, userId: string): Promise<strin
     .find((item) => item.startsWith(name))
     ?.slice(name.length)
   if (!token || !/^[\w-]{43}$/.test(token)) return null
-  const [device] = await query<{ id: string; stale: boolean }>(
-    `SELECT id,last_seen_at < now()-interval '10 minutes' AS stale FROM devices
-     WHERE user_id=$1 AND token_hash=$2 AND ${active}`,
-    [userId, digest(token)],
+  const [device] = await query<{ id: string; stale: boolean; unbound: boolean }>(
+    `SELECT d.id,d.last_seen_at < now()-interval '10 minutes' AS stale,s.device_id IS NULL AS unbound
+     FROM devices d JOIN "session" s ON s."userId"=d.user_id
+     WHERE d.user_id=$1 AND d.token_hash=$2 AND ${active} AND s.id=$3
+       AND (s.device_id IS NULL OR s.device_id=d.id)`,
+    [userId, digest(token), session],
   )
   if (!device) return null
   if (device.stale) {
@@ -54,13 +61,25 @@ export async function getDevice(headers: Headers, userId: string): Promise<strin
     )
     if (!updated.length) return null
   }
+  if (device.unbound) {
+    const [bound] = await query(
+      `UPDATE "session" SET device_id=$1 WHERE id=$2 AND "userId"=$3
+       AND (device_id IS NULL OR device_id=$1)
+       AND EXISTS (SELECT 1 FROM devices WHERE id=$1 AND user_id=$3 AND ${active} FOR SHARE)
+       RETURNING id`,
+      [device.id, session, userId],
+    )
+    if (!bound) return null
+  }
   return device.id
 }
 
 export async function getDeviceState(headers: Headers, userId: string): Promise<DeviceState> {
+  const session = await getSessionId(headers)
+  if (!session) throw new HttpError(401, "unauthorized")
   await expireDevices(userId)
   const [current, devices, [account], passkeys] = await Promise.all([
-    getDevice(headers, userId),
+    getDevice(headers, userId, session),
     query<DeviceInfo & { mature: boolean }>(
       `SELECT id,label,fingerprint,signing_fingerprint AS "signingFingerprint",
       approved_at AS "approvedAt",last_seen_at AS "lastSeenAt",approved_at <= now()-interval '24 hours' AS mature

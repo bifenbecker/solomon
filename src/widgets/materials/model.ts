@@ -1,4 +1,4 @@
-import { z } from "zod"
+import { z } from "@/shared/validation"
 import { api, post } from "@/shared/api"
 import type { Recipient } from "@/shared/crypto"
 
@@ -29,6 +29,13 @@ const content = z.object({
 })
 export type Content = z.infer<typeof content>
 export const base = "/api/materials"
+
+export function accessLost(error: unknown) {
+  return (
+    error instanceof Error &&
+    ["forbidden", "not_found", "revoked", "unauthorized", "device_required"].includes(error.message)
+  )
+}
 
 function context(item: Pick<Material, "id" | "caseId" | "kind" | "clientId">, part: "body" | "file") {
   return JSON.stringify(["materials", item.caseId, item.clientId, item.kind, item.id, part])

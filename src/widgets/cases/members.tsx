@@ -140,7 +140,12 @@ export function CaseMembers({ item }: { item: CaseItem }) {
             ) : (
               <>
                 {member.role === "lawyer" && (
-                  <Button size="sm" variant="outline" onClick={() => open("transfer", member)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={share.isPending}
+                    onClick={() => open("transfer", member)}
+                  >
                     {t("action.transfer")}
                   </Button>
                 )}
@@ -245,6 +250,8 @@ function memberError(code: string) {
       return "requestChanged"
     case "history_pending":
       return "historyPending"
+    case "parties_pending":
+      return "shareError"
     default:
       return "actionError"
   }

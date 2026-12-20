@@ -3,11 +3,18 @@ import { getLocale } from "next-intl/server"
 import { NextIntlClientProvider } from "next-intl"
 import "./globals.css"
 
-export const metadata: Metadata = {
-  title: { default: "Соломон Суд", template: "%s · Соломон Суд" },
-  appleWebApp: { capable: true, title: "Соломон" },
-  icons: { icon: "/mark.svg", apple: "/icon-192.png" },
-  robots: { index: false, follow: false },
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale()
+  return {
+    title: { default: "Соломон Суд", template: "%s · Соломон Суд" },
+    description:
+      locale === "uk"
+        ? "Робочий простір адвоката та клієнта: судові справи, календар засідань, листування й документи."
+        : "Рабочее пространство адвоката и клиента: судебные дела, календарь заседаний, переписка и документы.",
+    appleWebApp: { capable: true, title: "Соломон" },
+    icons: { icon: "/mark.svg", apple: "/icon-192.png" },
+    robots: { index: false, follow: false },
+  }
 }
 export const viewport: Viewport = {
   themeColor: "#193B60",

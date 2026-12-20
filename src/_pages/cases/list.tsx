@@ -39,6 +39,7 @@ type View = {
   sort: string
   filters: Filters
   offset: number
+  visited?: string
   measurements?: VirtualItem[]
 }
 type Page = { items: CaseItem[]; nextCursor: string | null }
@@ -66,15 +67,20 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
     return () => clearTimeout(timeout)
   }, [text])
   function update(patch: Partial<View>) {
-    setView((current) => ({ ...current, ...patch, offset: 0, measurements: undefined }))
+    setView((current) => ({
+      ...current,
+      ...patch,
+      offset: 0,
+      measurements: undefined,
+      visited: undefined,
+    }))
   }
   const normalized = search.replace(/^№\s*/u, "")
   const local = !!search && !isNumber(normalized)
-  const { tag, ...serverFilters } = filters
   const query = new URLSearchParams({
     scope,
     sort,
-    ...serverFilters,
+    ...filters,
     q: local ? "" : normalized,
   }).toString()
   const result = useInfiniteQuery({
@@ -90,10 +96,10 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
   const items = useMemo(() => {
     const indexed = new Map<string, CaseItem>()
     for (const page of result.data?.pages ?? []) {
-      for (const item of page.items) if (!tag || item.tags.includes(tag)) indexed.set(item.id, item)
+      for (const item of page.items) indexed.set(item.id, item)
     }
     return [...indexed.values()]
-  }, [result.data, tag])
+  }, [result.data])
   const partyText = usePartySearch(items, local && !result.isRefetchError)
   const term = search.toLocaleLowerCase()
   const matches = local
@@ -104,13 +110,12 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
       )
     : items
   const decrypting = local && items.some((item) => partyText(item) === undefined)
-  const scanning = local || !!tag
   const { hasNextPage, fetchNextPage, isFetching, isError } = result
   useEffect(() => {
-    if (scanning && hasNextPage && !isFetching && !isError && !decrypting) void fetchNextPage()
-  }, [scanning, hasNextPage, isFetching, isError, fetchNextPage, decrypting])
+    if (local && hasNextPage && !isFetching && !isError && !decrypting) void fetchNextPage()
+  }, [local, hasNextPage, isFetching, isError, fetchNextPage, decrypting])
   const filtered = !!search || Object.values(filters).some(Boolean)
-  const searching = text.trim() !== search || decrypting || (scanning && hasNextPage && !isError)
+  const searching = text.trim() !== search || decrypting || (local && hasNextPage && !isError)
   return (
     <section className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -263,12 +268,13 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
         </Card>
       ) : (
         <CaseRows
-          key={`${query}:${tag}`}
+          key={`${query}:${term}`}
+          visited={view.visited}
           items={matches}
           initialOffset={view.offset}
           measurements={view.measurements}
-          onVisit={(offset, measurements) =>
-            client.setQueryData(["case-view", actor.id], { ...view, offset, measurements })
+          onVisit={(offset, measurements, visited) =>
+            client.setQueryData(["case-view", actor.id], { ...view, offset, measurements, visited })
           }
           hasMore={hasNextPage}
           loading={isFetching}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import {
   Check,
@@ -17,7 +17,16 @@ import { api, post } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import { Button, Skeleton } from "@/shared/ui"
-import { base, decrypt, download, type Content, type Item, type Page, type Scope } from "./model"
+import {
+  accessLost,
+  base,
+  decrypt,
+  download,
+  type Content,
+  type Item,
+  type Page,
+  type Scope,
+} from "./model"
 
 type Opened = { item: Item; data: Content | null }
 
@@ -73,21 +82,34 @@ function useContents(items: Item[], scope: Scope) {
 
 function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userId: string) {
   const viewport = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  const latest = items[0]
-  const newest = latest?.id
-  const own = latest?.authorId === userId
+  const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null)
   const chat = scope.kind === "chat"
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = viewport.current
     if (!root || !chat) return
-    if (pinned.current || own) root.scrollTop = root.scrollHeight
-    function scroll() {
-      if (root) pinned.current = root.scrollHeight - root.clientHeight - root.scrollTop < 48
+    const saved = anchor.current
+    if (!saved) root.scrollTop = root.scrollHeight
+    else if (root.contains(saved.element)) {
+      root.scrollTop +=
+        saved.element.getBoundingClientRect().top - root.getBoundingClientRect().top - saved.offset
     }
+    const scroll = () => {
+      if (root.scrollHeight - root.clientHeight - root.scrollTop < 48) {
+        anchor.current = null
+        return
+      }
+      const top = root.getBoundingClientRect().top
+      for (const element of root.querySelectorAll("article")) {
+        const bounds = element.getBoundingClientRect()
+        if (bounds.bottom <= top) continue
+        anchor.current = { element, offset: bounds.top - top }
+        break
+      }
+    }
+    scroll()
     root.addEventListener("scroll", scroll)
     return () => root.removeEventListener("scroll", scroll)
-  }, [chat, newest, own, opened])
+  }, [chat, items, opened])
   useEffect(() => {
     if (!chat) return
     const recent = items
@@ -100,11 +122,11 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
     if (recent.length) {
       window.dispatchEvent(
         new CustomEvent("solomon:messages", {
-          detail: { caseId: scope.caseId, items: recent },
+          detail: { caseId: scope.caseId, clientId: scope.clientId ?? null, items: recent },
         }),
       )
     }
-  }, [chat, scope.caseId, items, opened])
+  }, [chat, scope.caseId, scope.clientId, items, opened])
   useEffect(() => {
     const root = viewport.current
     if (!chat || !root) return
@@ -245,7 +267,7 @@ function Entry({
   )
 }
 
-export function Feed({ scope }: { scope: Scope }) {
+export function Feed({ scope, onDenied }: { scope: Scope; onDenied: (error: unknown) => void }) {
   const actor = useActor()
   const t = useTranslations("materials")
   const chat = scope.kind === "chat"
@@ -261,19 +283,26 @@ export function Feed({ scope }: { scope: Scope }) {
     staleTime: 0,
     gcTime: 0,
   })
-  const items = useMemo(() => stream.data?.pages.flatMap((page) => page.items) ?? [], [stream.data])
+  const denied = accessLost(stream.error)
+  useEffect(() => {
+    if (denied) onDenied(stream.error)
+  }, [denied, stream.error, onDenied])
+  const items = useMemo(
+    () => (denied ? [] : (stream.data?.pages.flatMap((page) => page.items) ?? [])),
+    [stream.data, denied],
+  )
   const { opened, retry } = useContents(items, scope)
   const viewport = useChat(items, opened, scope, actor.id)
   const Icon = chat ? MessagesSquare : scope.kind === "notes" ? NotebookPen : FileLock2
-  if (stream.isError && !stream.isFetchNextPageError)
-    return (
-      <div role="alert" className="space-y-2 p-4 text-sm text-destructive">
-        <p>{t("loadError")}</p>
-        <Button variant="outline" onClick={() => void stream.refetch()}>
-          {t("retry")}
-        </Button>
-      </div>
-    )
+  const warning = stream.isError && !stream.isFetchNextPageError && (
+    <div role="alert" className="space-y-2 p-4 text-sm text-destructive">
+      <p>{t("loadError")}</p>
+      <Button variant="outline" onClick={() => void stream.refetch()}>
+        {t("retry")}
+      </Button>
+    </div>
+  )
+  if (denied || (warning && !stream.data)) return warning
   const more = stream.hasNextPage && (
     <Button
       className="mx-auto flex"
@@ -286,35 +315,38 @@ export function Feed({ scope }: { scope: Scope }) {
     </Button>
   )
   return (
-    <div
-      ref={viewport}
-      className={cn(
-        "overflow-auto p-3 sm:p-4",
-        chat ? "h-[clamp(14rem,45dvh,38rem)] space-y-3 bg-muted/50" : "max-h-[65dvh] divide-y",
-      )}
-    >
-      {chat && more}
-      {stream.isPending ? (
-        <Skeleton className="h-24" />
-      ) : !items.length ? (
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-3 py-10 text-center">
-          <Icon className="size-7 text-muted-foreground" aria-hidden="true" />
-          <p className="font-semibold text-primary">{t(`empty.${scope.kind}`)}</p>
-          <p className="max-w-sm text-sm text-muted-foreground">{t(`hint.${scope.kind}`)}</p>
-        </div>
-      ) : (
-        (chat ? items.toReversed() : items).map((item) => (
-          <Entry
-            key={item.id}
-            item={item}
-            content={contentFor(opened, item)}
-            own={actor.id === item.authorId}
-            chat={chat}
-            retry={retry}
-          />
-        ))
-      )}
-      {!chat && more}
-    </div>
+    <>
+      {warning}
+      <div
+        ref={viewport}
+        className={cn(
+          "overflow-auto p-3 sm:p-4",
+          chat ? "h-[clamp(14rem,45dvh,38rem)] space-y-3 bg-muted/50" : "max-h-[65dvh] divide-y",
+        )}
+      >
+        {chat && more}
+        {stream.isPending ? (
+          <Skeleton className="h-24" />
+        ) : !items.length ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-3 py-10 text-center">
+            <Icon className="size-7 text-muted-foreground" aria-hidden="true" />
+            <p className="font-semibold text-primary">{t(`empty.${scope.kind}`)}</p>
+            <p className="max-w-sm text-sm text-muted-foreground">{t(`hint.${scope.kind}`)}</p>
+          </div>
+        ) : (
+          (chat ? items.toReversed() : items).map((item) => (
+            <Entry
+              key={item.id}
+              item={item}
+              content={contentFor(opened, item)}
+              own={actor.id === item.authorId}
+              chat={chat}
+              retry={retry}
+            />
+          ))
+        )}
+        {!chat && more}
+      </div>
+    </>
   )
 }

@@ -143,7 +143,8 @@ export async function writeEvent(actor: Actor, data: unknown, id?: string) {
     ]
     const [saved] = id
       ? await q(
-          `UPDATE events SET title=$5,starts_at=$6,room=$7,court=$8,reminders=$9,updated_at=clock_timestamp()
+          `UPDATE events SET title=$5,starts_at=$6,room=$7,court=$8,reminders=$9,updated_at=clock_timestamp(),
+           scheduled_at=CASE WHEN starts_at<>$6 OR reminders<>$9 THEN clock_timestamp() ELSE scheduled_at END
        WHERE id=$1 AND case_id IS NOT DISTINCT FROM $2 AND (case_id IS NOT NULL OR user_id=$3)
        AND kind=$4 AND source IN ('manual','mcp') AND date_trunc('milliseconds',updated_at)=$10 RETURNING id`,
           [...values, event.updatedAt],

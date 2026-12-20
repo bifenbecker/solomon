@@ -5,6 +5,7 @@ import { transaction, type query } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { trustedDevice } from "./devices.ts"
 import { lockCase } from "./lock.ts"
+import { checkPartyAccess } from "./parties.ts"
 
 const member = z.strictObject({
   userId: z
@@ -125,8 +126,8 @@ async function revoke(q: typeof query, id: string, userId: string) {
 }
 
 async function transfer(q: typeof query, id: string, actor: Actor, userId: string) {
-  const [target] = await q(
-    `SELECT u.id FROM "user" u JOIN members m ON m.user_id=u.id
+  const [target] = await q<{ parties: string | null }>(
+    `SELECT c.parties FROM "user" u JOIN members m ON m.user_id=u.id JOIN cases c ON c.id=m.case_id
      WHERE m.case_id=$1 AND m.user_id=$2 AND m.role='lawyer' FOR SHARE OF u`,
     [id, userId],
   )
@@ -143,6 +144,7 @@ async function transfer(q: typeof query, id: string, actor: Actor, userId: strin
     [id, userId],
   )
   if (missing) throw new HttpError(409, "history_pending")
+  if (target.parties) await checkPartyAccess(q, userId, target.parties)
   await q(`UPDATE members SET role='lawyer' WHERE case_id=$1 AND user_id=$2 AND role='lead'`, [
     id,
     actor.id,

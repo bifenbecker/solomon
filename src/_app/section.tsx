@@ -1,7 +1,14 @@
 import { NextIntlClientProvider } from "next-intl"
-import { getLocale, getMessages } from "next-intl/server"
+import { getLocale, getMessages, getTranslations } from "next-intl/server"
 
 type Namespace = "auth" | "cases" | "materials" | "calendar" | "registry" | "mcp" | "devices"
+
+export function title(key: keyof typeof import("../messages/uk/shell.json")) {
+  return async function generateMetadata() {
+    const t = await getTranslations("shell")
+    return { title: t(key) }
+  }
+}
 
 export function section(...names: Namespace[]) {
   return async function SectionLayout({ children }: { children: React.ReactNode }) {

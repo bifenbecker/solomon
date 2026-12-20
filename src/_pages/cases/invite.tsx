@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocale, useTranslations } from "next-intl"
 import { ArrowRight } from "lucide-react"
 import { api, post } from "@/shared/api"
+import { readSession, writeSession } from "@/shared/session"
 import { Brand, Button, Card, Field, Input, Label, Skeleton } from "@/shared/ui"
 
 type Preview = { number: string; leadName: string; role: "lawyer" | "client"; expiresAt: string }
@@ -30,31 +31,40 @@ export function InvitePage() {
     gcTime: 0,
   })
   const { mutate: verify } = preview
+  const invalid =
+    preview.error?.message === "invalid_invite" || preview.error?.message === "invalid_input"
   const accept = useMutation({
     mutationFn: () => post("/api/invites/accept", { code }),
     onSuccess() {
-      sessionStorage.removeItem(key)
+      writeSession(key)
       void client.invalidateQueries({ queryKey: ["members"] })
       router.replace("/cases")
     },
     gcTime: 0,
   })
   useEffect(() => {
-    if (initialized.current) return
-    initialized.current = true
-    const hash = location.hash.slice(1)
-    if (hash) history.replaceState(history.state, "", location.pathname)
-    const initial = hash || sessionStorage.getItem(key) || ""
-    if (hash) sessionStorage.removeItem(key)
-    setCode(initial)
-    if (initial) verify(initial)
+    function openInvitation() {
+      const hash = location.hash.slice(1)
+      if (!hash && initialized.current) return
+      initialized.current = true
+      if (hash) {
+        history.replaceState(history.state, "", location.pathname)
+        writeSession(key)
+      }
+      const initial = hash || readSession(key) || ""
+      setCode(initial)
+      if (initial) verify(initial)
+    }
+    openInvitation()
+    window.addEventListener("hashchange", openInvitation)
+    return () => window.removeEventListener("hashchange", openInvitation)
   }, [verify])
   useEffect(() => {
-    if (preview.data && code) sessionStorage.setItem(key, code)
-    if (preview.isError) sessionStorage.removeItem(key)
-  }, [code, preview.data, preview.isError])
+    if (invalid) writeSession(key)
+    else if (code && (preview.data || preview.isError)) writeSession(key, code)
+  }, [code, invalid, preview.data, preview.isError])
   function reset() {
-    sessionStorage.removeItem(key)
+    writeSession(key)
     preview.reset()
     accept.reset()
     setCode("")
@@ -149,16 +159,18 @@ export function InvitePage() {
               <Input
                 id="code"
                 name="code"
+                defaultValue={code}
                 required
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
                 maxLength={512}
-                aria-invalid={preview.isError}
+                aria-invalid={invalid}
+                aria-describedby={preview.isError ? "invite-error" : undefined}
               />
               {preview.isError && (
-                <p className="text-sm text-destructive" role="alert">
-                  {t("previewError")}
+                <p id="invite-error" className="text-sm text-destructive" role="alert">
+                  {t(invalid ? "previewError" : "loadError")}
                 </p>
               )}
             </Field>

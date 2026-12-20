@@ -3,6 +3,7 @@ import { authorize, type Actor } from "../access.ts"
 import { config } from "../config.ts"
 import type { query } from "../db.ts"
 import { HttpError } from "../errors.ts"
+import { trustedDevice } from "./devices.ts"
 
 export async function lockCase(
   q: typeof query,
@@ -19,5 +20,11 @@ export async function lockCase(
     [z.uuid().parse(id), actor.id, config.trashDays],
   )
   if (!record || record.deleted !== restore) throw new HttpError(404, "not_found")
-  return authorize(actor, id, action, q)
+  const role = await authorize(actor, id, action, q)
+  const [device] = await q(
+    `SELECT 1 FROM devices d WHERE d.id=$1 AND d.user_id=$2 AND ${trustedDevice} FOR SHARE`,
+    [actor.deviceId, actor.id],
+  )
+  if (!device) throw new HttpError(403, "device_required")
+  return role
 }

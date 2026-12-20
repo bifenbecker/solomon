@@ -184,6 +184,11 @@ async function finish(q: typeof query, device: Pending, input: Extract<Command, 
     [userId],
   )
   await verify(device, device.signingKey, input.signature, "enroll")
+  const [session] = await q(
+    `UPDATE "session" SET device_id=$1 WHERE id=$2 AND "userId"=$3 AND "expiresAt">now() RETURNING id`,
+    [device.id, device.session, userId],
+  )
+  if (!session) throw new HttpError(401, "unauthorized")
   let release: object = {}
   if (input.recovery) {
     const { key } = await validateKey(input.recovery.publicKey)
@@ -262,6 +267,7 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
   if (!session) throw new HttpError(401, "unauthorized")
   await limit(`devices:${userId}`, 60)
   const input = commands.parse(raw)
+  const current = await getDevice(headers, userId, session)
   if (input.action === "begin") return begin(userId, session, input)
   if (input.action === "history") {
     const [account] = await query(
@@ -280,7 +286,6 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
         ? input.password
         : null
   if (credential && !(await verifyPassword(headers, credential))) throw new HttpError(403, "reauth")
-  const current = await getDevice(headers, userId)
   return transaction(async (q) => {
     await q('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [userId])
     await expireDevices(userId, q)

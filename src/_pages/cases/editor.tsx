@@ -29,7 +29,8 @@ export function EditCasePage({ id }: { id: string }) {
     <section className="mx-auto max-w-3xl space-y-4">
       <BackLink item={item} />
       <h1 className="font-heading text-3xl font-semibold text-primary">{t("editTitle")}</h1>
-      {query.isError || item?.role === "client" ? (
+      {query.isError && item && <LoadError retry={() => query.refetch()} />}
+      {(query.isError && !item) || item?.role === "client" ? (
         <LoadError message={t("unavailable")} retry={() => query.refetch()} />
       ) : item ? (
         <EditForm key={item.id} item={item} />

@@ -6,7 +6,7 @@ import { requireLawyer } from "./registry/match.ts"
 
 export async function today(actor: Actor) {
   requireLawyer(actor)
-  const [updates, pending, events, [registry]] = await Promise.all([
+  const [updates, pending, events, [hearing], [registry]] = await Promise.all([
     listCases(actor, new URLSearchParams({ sort: "updated", limit: "6" })),
     query<{ id: string; number: string; count: number }>(
       `SELECT c.id,c.number,count(*)::int AS count
@@ -38,6 +38,14 @@ export async function today(actor: Actor) {
       ORDER BY e.starts_at,e.id`,
       [actor.id],
     ),
+    query<{ id: string; at: Date; number: string; court: string }>(
+      `SELECT e.id,e.starts_at AS at,c.number,e.court
+       FROM members m JOIN cases c ON c.id=m.case_id JOIN events e ON e.case_id=c.id
+       WHERE m.user_id=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+         AND e.kind='hearing' AND e.starts_at>=now()
+       ORDER BY e.starts_at,e.id LIMIT 1`,
+      [actor.id],
+    ),
     query<{ failed: boolean; published: Date | null }>(`SELECT phase='failed' AS failed,
       (SELECT min(published_at) FROM registry_sources WHERE source IN ('hearings','stages') HAVING count(*)=2) published FROM registry_job`),
   ])
@@ -48,7 +56,12 @@ export async function today(actor: Actor) {
   const deadline = events.find((event) => event.kind === "deadline" && event.at > now)
   return {
     now: now.toISOString(),
-    refreshAt: Math.min(nextDay.getTime(), deadline?.at.getTime() ?? Infinity),
+    refreshAt: Math.min(
+      nextDay.getTime(),
+      deadline?.at.getTime() ?? Infinity,
+      hearing?.at.getTime() ?? Infinity,
+    ),
+    hearing: hearing && { ...hearing, at: hearing.at.toISOString() },
     updates: updates.items.map(({ id, number, court, stage, updatedAt }) => ({
       id,
       number,

@@ -1,6 +1,6 @@
 import { openDB } from "idb"
 import { createMessage, decrypt, encrypt, readMessage, readPrivateKey } from "openpgp"
-import { z } from "zod"
+import { z } from "../validation"
 import { post } from "../api"
 import { profile } from "./profile"
 

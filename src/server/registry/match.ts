@@ -155,23 +155,32 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
         )
       : []
     const [events] = await q<{ changed: boolean }>(
-      `WITH removed AS (
-        DELETE FROM events WHERE $4::boolean AND case_id=$1 AND source='registry' AND kind='hearing'
-          AND starts_at>=now() AND court<>$3
+      `WITH local_hearings AS (
+        SELECT starts_at FROM events WHERE case_id=$1 AND kind='hearing'
+          AND starts_at>=now() AND source<>'registry'
+      ), removed AS (
+        DELETE FROM events WHERE case_id=$1 AND source='registry' AND kind='hearing' AND starts_at>=now()
+          AND (($4::boolean AND court<>$3) OR starts_at IN (SELECT starts_at FROM local_hearings))
         RETURNING 1
       ), synced AS (
         INSERT INTO events(case_id,kind,starts_at,court,room,source,external_id)
         SELECT $1,'hearing',h.starts_at,h.court,h.room,'registry',
           'registry:'||$1||':'||extract(epoch FROM h.starts_at)::bigint::text||':'||h.court
         FROM registry_hearings h WHERE key=$2 AND h.court=$3 AND h.starts_at>=now()
-          AND NOT EXISTS (SELECT FROM events e WHERE e.case_id=$1 AND e.kind='hearing'
-            AND e.starts_at=h.starts_at AND e.source<>'registry' AND (e.court='' OR e.court=h.court))
+          AND h.starts_at NOT IN (SELECT starts_at FROM local_hearings)
         ON CONFLICT (external_id) DO UPDATE SET room=excluded.room,updated_at=now()
           WHERE events.source='registry' AND events.room IS DISTINCT FROM excluded.room
         RETURNING 1
       )
       SELECT EXISTS(SELECT FROM removed) OR EXISTS(SELECT FROM synced) AS changed`,
-      [caseId, numberKey(record.number), item.court, Boolean(choice || record.chosen_court)],
+      [
+        caseId,
+        numberKey(record.number),
+        item.court,
+        Boolean(
+          choice || record.chosen_court || (record.court && record.manual_fields.includes("court")),
+        ),
+      ],
     )
     const updated = changed || history.length > 0 || events.changed
     if (updated || record.registry_at?.getTime() !== item.updatedAt.getTime()) {

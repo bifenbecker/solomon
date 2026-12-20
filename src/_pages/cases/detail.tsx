@@ -97,7 +97,8 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
   return (
     <section className="min-w-0 space-y-4">
       <BackLink />
-      {data.isError ? (
+      {data.isError && item && <LoadError retry={() => data.refetch()} />}
+      {data.isError && !item ? (
         <LoadError message={t("unavailable")} retry={() => data.refetch()} />
       ) : !item ? (
         <CaseLoading />

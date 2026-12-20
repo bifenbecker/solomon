@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
-import { SessionContext, type Actor } from "@/shared/session"
+import { readSession, writeSession, SessionContext, type Actor } from "@/shared/session"
 import { Shell } from "@/widgets/shell"
 import { toast } from "sonner"
 import { OfflineSync, clearOffline } from "@/features/offline"
@@ -13,12 +13,12 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
   const t = useTranslations("common")
   const [disconnected, setDisconnected] = useState(false)
   useEffect(() => {
-    if (sessionStorage.getItem("solomon-invite") && ["/", "/cases"].includes(location.pathname)) {
+    if (readSession("solomon-invite") && ["/", "/cases"].includes(location.pathname)) {
       location.replace("/invite")
       return
     }
-    if (sessionStorage.getItem("solomon-new-account")) {
-      sessionStorage.removeItem("solomon-new-account")
+    if (readSession("solomon-new-account")) {
+      writeSession("solomon-new-account")
       toast(t("keyHint"), {
         duration: 12000,
         action: { label: t("keyAction"), onClick: () => location.assign("/settings") },

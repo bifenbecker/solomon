@@ -18,12 +18,25 @@ export const isNumber = (value: string) => {
 
 export function useCase(id: string) {
   const actor = useActor()
-  return useQuery({
+  const query = useQuery({
     queryKey: ["cases", "detail", actor.deviceId, id],
-    queryFn: ({ signal }) => api<CaseItem>(`/api/cases/${encodeURIComponent(id)}`, { signal }),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api<CaseItem>(`/api/cases/${encodeURIComponent(id)}`, { signal })
+      } catch (error) {
+        if (error instanceof TypeError || (error instanceof Error && error.message === "internal"))
+          throw error
+        return null
+      }
+    },
     retry: false,
     gcTime: 0,
   })
+  return {
+    data: query.data ?? undefined,
+    isError: query.isError || query.data === null,
+    refetch: query.refetch,
+  }
 }
 
 export function useInvalidation() {
