@@ -1,11 +1,8 @@
 import { TZDate } from "@date-fns/tz"
-import { z } from "zod"
 import type { CaseItem, Member } from "@/entities/case"
 import type { Actor } from "@/shared/session"
 import { api, post } from "@/shared/api"
 import { clearOffline, type Appointment, type Dialog, type Pending, type Snapshot } from "./storage"
-
-type CaseAccess = CaseItem & { joinedAt?: string }
 
 export async function checkActor(actor: Actor) {
   const { actor: current } = await api<{ actor: Actor | null }>("/api/me")
@@ -51,7 +48,7 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
   to.setDate(to.getDate() + 7)
   const range = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
   const [cases, calendar] = await Promise.all([
-    api<{ items: CaseAccess[] }>("/api/cases?limit=10&sort=updated"),
+    api<{ items: CaseItem[] }>("/api/cases?limit=10&sort=updated"),
     api<{ items: Appointment[] }>(`/api/calendar?${range}`),
     checkActor(actor),
   ])
@@ -149,7 +146,7 @@ export async function replay(
     try {
       const { recipients, reshare, seal } = await import("@/shared/crypto")
       const [current, group] = await Promise.all([
-        api<CaseAccess>(`/api/cases/${caseId}`),
+        api<CaseItem>(`/api/cases/${caseId}`),
         recipients(caseId, clientId),
       ])
       await checkActor(actor)
@@ -227,7 +224,7 @@ export async function replay(
   return { blocked, revoked }
 }
 
-function sameDevices(a: string[], b: string[]) {
+export function sameDevices(a: string[], b: string[]) {
   const ids = new Set(b)
   return a.length === b.length && a.every((id) => ids.delete(id))
 }
@@ -239,35 +236,4 @@ export type QueueEvent = {
   clientId?: string
   deviceIds: string[]
   saved?: Promise<void>
-}
-
-const pending = z.strictObject({
-  id: z.uuid(),
-  kind: z.literal("chat"),
-  caseId: z.uuid(),
-  clientId: z.string().min(1).max(128).optional(),
-  deviceIds: z.array(z.string().min(1).max(128)).min(1).max(300),
-})
-const message = z.union([
-  pending.extend({
-    cipher: z
-      .string()
-      .max(512 * 1024)
-      .startsWith("-----BEGIN PGP MESSAGE-----")
-      .regex(/-----END PGP MESSAGE-----\s*$/),
-  }),
-  pending.extend({ text: z.string().trim().min(1).max(8000) }),
-])
-
-export function parsePending({ path, payload, caseId, clientId, deviceIds }: QueueEvent): Pending {
-  const p = message.parse(payload)
-  if (
-    path !== "/api/materials" ||
-    p.caseId !== caseId ||
-    p.clientId !== clientId ||
-    !sameDevices(deviceIds, p.deviceIds)
-  ) {
-    throw new Error("invalid")
-  }
-  return p
 }

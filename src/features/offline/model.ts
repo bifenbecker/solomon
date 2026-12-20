@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 import type { Actor } from "@/shared/session"
 import { clearOffline, invalidate, load, ttl, valid, type Snapshot, type Excerpt } from "./storage"
-import { checkActor, parsePending, replay, snapshot, type Approval, type QueueEvent } from "./sync"
+import { checkActor, replay, snapshot, type Approval, type QueueEvent } from "./sync"
 
 type State = {
   status: "loading" | "unsupported" | "off" | "locked" | "ready" | "changed" | "failed"
@@ -10,6 +10,7 @@ type State = {
   count: number
 }
 type Session = {
+  parsePending: typeof import("./pending").parsePending
   data: Snapshot
   save: (snapshot: Snapshot, active: () => boolean) => Promise<void>
   suspend: (active: () => boolean) => Promise<void>
@@ -101,7 +102,11 @@ export async function unlock(actor: Actor) {
   const task = ++generation
   update({ busy: true })
   try {
-    const [{ openVault }, row] = await Promise.all([import("./vault"), load()])
+    const [{ openVault }, row, { parsePending }] = await Promise.all([
+      import("./vault"),
+      load(),
+      import("./pending"),
+    ])
     if (task !== generation) return
     if (row && row.deviceId !== actor.deviceId) throw new Error("expired")
     if (!row && !navigator.onLine) throw new Error("offline")
@@ -115,7 +120,7 @@ export async function unlock(actor: Actor) {
     if (!navigator.onLine && (!old || row?.stale || !valid(old.checkedAt))) throw new Error("expired")
     const data = navigator.onLine || !old ? await snapshot(actor, old, row?.stale) : old
     if (task !== generation) return
-    session = { data, save: vault.save, suspend: vault.suspend }
+    session = { data, save: vault.save, suspend: vault.suspend, parsePending }
     await save(session, data)
     if (task !== generation) return
     update({ status: "ready", busy: false })
@@ -203,7 +208,7 @@ export function unlocked() {
 
 export function queue(detail: QueueEvent) {
   return enqueue(async (current) => {
-    const pending = parsePending(detail)
+    const pending = current.parsePending(detail)
     if (!pending.deviceIds.includes(current.data.deviceId)) throw new Error("invalid")
     const card = current.data.cards.find((card) => card.id === pending.caseId)
     pending.joinedAt = card?.joinedAt

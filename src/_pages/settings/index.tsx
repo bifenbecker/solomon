@@ -6,9 +6,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Bell, Languages, LogOut, MonitorSmartphone } from "lucide-react"
 import { toast } from "sonner"
 import { AuthSettings } from "@/features/auth"
-import { OfflineSettings, clearOffline } from "@/features/offline"
+import { signOut } from "@/features/auth/logout"
+import { OfflineSettings } from "@/features/offline"
 import { PushSettings } from "@/features/push"
-import { post } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Button, Card } from "@/shared/ui"
 
@@ -22,10 +22,7 @@ export function Settings() {
     if (busy || !confirm(t("logoutConfirm"))) return
     setBusy(true)
     try {
-      await post("/api/auth/sign-out")
-      client.clear()
-      sessionStorage.removeItem("solomon-invite")
-      await clearOffline().finally(() => location.replace("/login"))
+      await signOut(client)
     } catch {
       toast.error(t("error"))
       setBusy(false)
@@ -55,10 +52,10 @@ export function Settings() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">
-            <Link href="/devices">
+            <a href="/devices">
               <MonitorSmartphone />
               {t("devices")}
-            </Link>
+            </a>
           </Button>
           <Button asChild variant="outline">
             <Link href="/notifications">
