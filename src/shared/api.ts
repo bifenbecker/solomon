@@ -5,6 +5,7 @@ export async function api(path: string, init?: RequestInit): Promise<unknown> {
     ...init,
     credentials: "same-origin",
     mode: "same-origin",
+    referrerPolicy: "strict-origin",
     cache: "no-store",
     redirect: "error",
   })
