@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { Fingerprint, KeyRound, UserRound } from "lucide-react"
 import { toast } from "sonner"
-import { api, post } from "@/shared/api"
+import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Badge, Button, Card } from "@/shared/ui"
 import type { CaseItem, Member } from "@/entities/case"
@@ -198,7 +198,7 @@ export function CaseMembers({ item }: { item: CaseItem }) {
             </Button>
             {share.isError && (
               <p role="alert" className="text-sm text-destructive">
-                {t("shareError")}
+                {problemDetail(share.error, t("shareError"))}
               </p>
             )}
           </div>
@@ -218,7 +218,7 @@ export function CaseMembers({ item }: { item: CaseItem }) {
               (!verified || !dialog.member.fingerprints.length || change.isError))
           }
           destructive={dialog.action !== "approve" && dialog.action !== "transfer"}
-          error={change.isError ? t(memberError(change.error.message)) : undefined}
+          error={change.isError ? problemDetail(change.error, t("actionError")) : undefined}
           onClose={() => setDialog(undefined)}
           onConfirm={() => change.mutate(dialog)}
         >
@@ -240,19 +240,4 @@ export function CaseMembers({ item }: { item: CaseItem }) {
       )}
     </div>
   )
-}
-
-function memberError(code: string) {
-  switch (code) {
-    case "fingerprints_changed":
-      return "keysChanged"
-    case "request_changed":
-      return "requestChanged"
-    case "history_pending":
-      return "historyPending"
-    case "parties_pending":
-      return "shareError"
-    default:
-      return "actionError"
-  }
 }

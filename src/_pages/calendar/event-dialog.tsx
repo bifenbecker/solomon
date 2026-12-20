@@ -10,6 +10,7 @@ import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
+import { recordId } from "@/shared/record-id"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -119,6 +120,7 @@ type Props = {
 }
 
 export function EventDialog({ date, event, title, caseId, onClose }: Props) {
+  const actor = useActor()
   const t = useTranslations("calendar")
   const client = useQueryClient()
   const [kind, setKind] = useState<CalendarEvent["kind"]>(
@@ -170,9 +172,11 @@ export function EventDialog({ date, event, title, caseId, onClose }: Props) {
       return
     }
     try {
-      const id = event?.id ?? crypto.randomUUID()
+      const nonce = crypto.randomUUID()
+      const id = event?.id ?? recordId(actor.id, "event", nonce)
       const base = {
         id,
+        nonce: event ? undefined : nonce,
         kind,
         updatedAt: event?.updatedAt,
         startsAt: new Date(chosen.getTime()).toISOString(),

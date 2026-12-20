@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { recordId } from "../../shared/record-id.ts"
 import type { Actor } from "../access.ts"
 import { transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
@@ -41,6 +42,7 @@ const fields = z
   .partial()
 const create = fields.extend({
   id: z.uuid(),
+  nonce: z.uuid(),
   number: z
     .string()
     .trim()
@@ -56,6 +58,7 @@ const patch = fields.extend({
 export async function createCase(actor: Actor, data: unknown) {
   if (!actor.lawyer) throw new HttpError(403, "forbidden")
   const input = create.parse(data)
+  if (input.id !== recordId(actor.id, "case", input.nonce)) throw new HttpError(400, "invalid_input")
   return transaction(async (q) => {
     const [row] = await q<{ id: string }>(
       `INSERT INTO cases (id,number,court,judge,category,stage,proceeding,tags,parties,tracking,manual_fields)

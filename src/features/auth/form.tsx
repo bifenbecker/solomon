@@ -18,6 +18,7 @@ type Fields = {
   phone: string
   password: string
   consent: boolean
+  recoveryMode: "backup" | "strict"
 }
 
 const trim = (value: string) => value.trim()
@@ -93,11 +94,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     } catch (reason) {
       const problem = reason instanceof ApiProblem ? reason : undefined
       if (create)
-        setOfferLogin(
-          !problem ||
-            ["registration_failed", "registration_conflict"].includes(problem.code) ||
-            problem.status >= 500,
-        )
+        setOfferLogin(!problem || problem.code === "registration_failed" || problem.status >= 500)
       if (problem?.field === "phone") {
         setFieldError("phone", { message: t("badPhone") }, { shouldFocus: true })
         toast.error(t("badPhone"), { id: "auth" })
@@ -239,6 +236,28 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         </Field>
         {registering ? (
           <Field>
+            <fieldset disabled={busy} className="space-y-2 pb-3">
+              <legend className="mb-2 font-semibold text-primary">{t("mode")}</legend>
+              {(["backup", "strict"] as const).map((mode) => (
+                <label
+                  key={mode}
+                  className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-checked:border-primary has-checked:bg-muted"
+                >
+                  <input
+                    type="radio"
+                    value={mode}
+                    defaultChecked={mode === "backup"}
+                    className="mt-0.5 size-5 shrink-0 accent-primary"
+                    {...register("recoveryMode")}
+                  />
+                  <span>
+                    <span className="block font-medium">{t(mode)}</span>
+                    <span className="mt-1 block text-muted-foreground">{t(`${mode}Help`)}</span>
+                  </span>
+                </label>
+              ))}
+              <p className="text-sm text-muted-foreground">{t("modeFixed")}</p>
+            </fieldset>
             <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm leading-5">
               <input
                 required

@@ -24,6 +24,7 @@ export type Appointment = {
 }
 export type Pending = {
   id: string
+  nonce?: string
   joinedAt?: string
   updatedAt?: string
   kind: "chat"

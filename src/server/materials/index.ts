@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { recordId } from "../../shared/record-id.ts"
 import { limit } from "../auth/limits.ts"
 import { authorize, type Actor } from "../access.ts"
 import { config } from "../config.ts"
@@ -18,6 +19,7 @@ const scope = z.object({
 const envelope = scope
   .extend({
     id: z.uuid(),
+    nonce: z.uuid().optional(),
     cipher: z
       .string()
       .max(512 * 1024)
@@ -35,7 +37,7 @@ const trusted = `d.approved_at IS NOT NULL AND d.revoked_at IS NULL
   AND (d.last_seen_at >= now()-interval '45 days' OR d.id=(
     SELECT id FROM devices WHERE user_id=d.user_id AND approved_at IS NOT NULL AND revoked_at IS NULL
       ORDER BY last_seen_at DESC,id LIMIT 1))`
-const page = scope.extend({ before: cursor })
+const page = scope.extend({ before: cursor, id: z.uuid().optional() })
 const receipt = z.object({
   caseId: z.uuid(),
   ids: z.array(z.uuid()).min(1).max(100),
@@ -87,7 +89,7 @@ const fields = `m.id,m.seq,m.case_id AS "caseId",m.client_id AS "clientId",m.kin
   CASE WHEN me.role='client' THEN m.cipher ELSE coalesce(m.shared_cipher,m.cipher) END AS cipher`
 
 export async function list(actor: Actor, input: unknown) {
-  const { caseId, clientId, kind, before } = page.parse(input)
+  const { caseId, clientId, kind, before, id } = page.parse(input)
   return transaction(async (q) => {
     const role = await access(q, actor, caseId)
     if (role === "client" && (clientId !== actor.id || kind === "notes")) {
@@ -106,8 +108,9 @@ export async function list(actor: Actor, input: unknown) {
       WHERE ${visible} AND m.client_id IS NOT DISTINCT FROM $3
         AND (m.kind=$4 OR ($4='documents' AND m.object_key IS NOT NULL))
         AND ($5::bigint IS NULL OR m.seq<$5)
+        AND ($6::text IS NULL OR m.id=$6)
       ORDER BY m.seq DESC LIMIT 31`,
-      [caseId, actor.id, clientId, kind, before],
+      [caseId, actor.id, clientId, kind, before, id],
     )
     return { items: rows.slice(0, 30), next: rows.length > 30 ? rows[29].seq : null }
   })
@@ -263,6 +266,8 @@ async function audience(q: typeof query, actor: Actor, data: Envelope, sharing: 
 export async function save(actor: Actor, req: Request, sharing = false) {
   await limit(`materials:${actor.id}`, config.materialsPerWindow)
   const { data, bytes } = await payload(req)
+  if (!sharing && (!data.nonce || data.id !== recordId(actor.id, "material", data.nonce)))
+    throw new HttpError(400, "invalid_input")
   const { id, caseId, kind, clientId, cipher, deviceIds } = data
   const keys = await transaction((q) => audience(q, actor, data, sharing))
   await checkEncryption(data, bytes, keys)

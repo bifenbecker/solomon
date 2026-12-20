@@ -13,6 +13,8 @@ import { Button, Card, Field, FieldDescription, FieldError, Input, Label, Textar
 import type { CaseItem } from "@/entities/case"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
+import { recordId } from "@/shared/record-id"
+import { useActor } from "@/shared/session"
 
 const keys = ["court", "proceeding", "judge", "category", "stage"] as const
 const splitTags = (value: string) => [
@@ -44,7 +46,9 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
   const t = useTranslations("cases")
   const router = useRouter()
   const refresh = useInvalidation()
-  const [id] = useState(() => item?.id ?? crypto.randomUUID())
+  const actor = useActor()
+  const [nonce] = useState(() => crypto.randomUUID())
+  const id = item?.id ?? recordId(actor.id, "case", nonce)
   const defaults = item ?? preview
   const {
     register,
@@ -84,7 +88,7 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
       }
     }
     try {
-      if (!item) await post("/api/cases", { ...payload, id, number })
+      if (!item) await post("/api/cases", { ...payload, id, nonce, number })
       else if (Object.keys(payload).length)
         await post(`/api/cases/${id}`, { ...payload, updatedAt: item.updatedAt }, "PATCH")
     } catch (error) {

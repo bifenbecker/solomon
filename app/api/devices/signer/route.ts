@@ -54,34 +54,32 @@ export const GET = route(async (req, actor) => {
           m.object_key IS NOT NULL AS attachment,m.created_at AS "receivedAt"
          FROM devices d
          JOIN members me ON me.case_id=$2 AND me.user_id=$3
-         LEFT JOIN materials m ON m.id=$4 AND m.case_id=me.case_id
+          LEFT JOIN materials m ON m.id=$4 AND m.case_id=me.case_id
+            AND (me.role<>'client' OR (m.client_id=me.user_id AND m.kind<>'notes'
+              AND m.created_at>=me.joined_at))
          WHERE d.id=$1 AND d.approved_at IS NOT NULL AND (
            (m.id IS NULL AND d.id=$5 AND d.user_id=me.user_id AND d.revoked_at IS NULL)
            OR (m.author_id=d.user_id AND d.id=ANY(m.device_ids)
-             AND d.approved_at<=m.created_at AND (d.revoked_at IS NULL OR m.created_at<d.revoked_at)
-             AND (me.role<>'client' OR (m.client_id=me.user_id AND m.kind<>'notes'
-               AND m.created_at>=me.joined_at)))
+              AND d.approved_at<=m.created_at AND (d.revoked_at IS NULL OR m.created_at<d.revoked_at))
          )`,
         [id, caseId, actor.id, materialId, actor.deviceId],
       )
       if (!signer) throw new HttpError(404, "not_found")
       return signer
     }
-    const [key] = await q<{ userId: string }>(
-      `SELECT id,user_id AS "userId",signing_key AS "publicKey",signing_fingerprint AS fingerprint,
-       revoked_at AS "revokedAt" FROM devices WHERE id=$1 AND approved_at IS NOT NULL`,
-      [id],
+    const [key] = await q(
+      `SELECT d.id,d.user_id AS "userId",d.signing_key AS "publicKey",d.signing_fingerprint AS fingerprint,
+       d.revoked_at AS "revokedAt" FROM devices d WHERE d.id=$1 AND d.approved_at IS NOT NULL
+       AND (d.user_id=$2 OR EXISTS (
+         SELECT 1 FROM members me JOIN cases c ON c.id=me.case_id
+         WHERE me.case_id=$3 AND me.user_id=$2 AND me.role IN ('lead','lawyer') AND c.deleted_at IS NULL
+         AND (EXISTS (SELECT 1 FROM members WHERE case_id=$3 AND user_id=d.user_id AND role IN ('lead','lawyer'))
+           OR EXISTS (SELECT 1 FROM case_requests WHERE case_id=$3 AND user_id=d.user_id AND role='lawyer' AND status='revoked'))
+         FOR SHARE OF me,c
+       ))`,
+      [id, actor.id, caseId ?? null],
     )
     if (!key) throw new HttpError(404, "not_found")
-    if (key.userId === actor.id) return key
-    if (!caseId) throw new HttpError(404, "not_found")
-    await authorize(actor, caseId, "edit", q)
-    const grant = await q(
-      `SELECT 1 FROM members WHERE case_id=$1 AND user_id=$2 AND role IN ('lead','lawyer')
-         UNION ALL SELECT 1 FROM case_requests WHERE case_id=$1 AND user_id=$2 AND role='lawyer' AND status='revoked'`,
-      [caseId, key.userId],
-    )
-    if (!grant.length) throw new HttpError(404, "not_found")
     return key
   })
 })

@@ -25,12 +25,12 @@ function messages(ru: boolean) {
       ? "Сервис входа временно недоступен. Попробуйте войти позже."
       : "Сервіс входу тимчасово недоступний. Спробуйте увійти пізніше.",
     registration_failed: auth.registrationFailed,
-    registration_conflict: auth.registrationConflict,
     invalid_passkey: auth.keyError,
     key_limit: auth.keyLimit,
     change_failed: auth.changeFailed,
     confirmation_failed: devices.reauth,
     rate_limit: auth.limit,
+    access_limit: auth.limit,
     logout_failed: ru
       ? "Выход не подтверждён. Проверьте соединение и выйдите ещё раз."
       : "Вихід не підтверджено. Перевірте з’єднання та вийдіть ще раз.",
@@ -77,8 +77,8 @@ function messages(ru: boolean) {
     request_changed: cases.requestChanged,
     history_pending: cases.historyPending,
     parties_pending: ru
-      ? "Сначала передайте соавтору доступ к данным сторон дела."
-      : "Спочатку надайте співавтору доступ до даних сторін справи.",
+      ? `Закройте окно, нажмите «${cases.share}» и повторите передачу полномочий.`
+      : `Закрийте вікно, натисніть «${cases.share}» і повторіть передачу повноважень.`,
     invalid_invite: cases.previewError,
     too_many_invites: ru
       ? "Достигнут лимит приглашений. Отзовите неиспользованные ссылки."

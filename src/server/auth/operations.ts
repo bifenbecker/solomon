@@ -34,6 +34,7 @@ const registration = credentials.extend({
   firstName: name,
   lastName: name,
   consent: z.literal(true),
+  recoveryMode: z.enum(["backup", "strict"]).default("backup"),
   invited: z.boolean(),
 })
 const encoded = z
@@ -87,13 +88,9 @@ export async function register(headers: Headers, data: unknown) {
       phoneNumber: input.phone,
       password: input.password,
       lawyer: !input.invited,
+      strictMode: input.recoveryMode === "strict",
     },
   })
-  if (result.status === 422) {
-    const problem = await result.json()
-    if (problem.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
-      throw new HttpError(409, "registration_conflict")
-  }
   return success(result, "registration_failed")
 }
 

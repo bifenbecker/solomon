@@ -29,6 +29,7 @@ export const auth = betterAuth({
     additionalFields: {
       phoneNumber: { type: "string", required: true, returned: false, unique: true },
       lawyer: { type: "boolean", required: true },
+      strictMode: { type: "boolean", required: true },
     },
   },
   session: { expiresIn: 14 * 86400, disableSessionRefresh: true, freshAge: 0 },

@@ -86,20 +86,24 @@ export async function getDeviceState(headers: Headers, userId: string): Promise<
       FROM devices WHERE user_id=$1 AND ${active} ORDER BY approved_at`,
       [userId],
     ),
-    query<{ resetAt: string | null; ready: boolean }>(
-      `SELECT reset_at AS "resetAt",reset_at <= now() AS ready FROM device_recovery WHERE user_id=$1`,
+    query<{ resetAt: Date | null; ready: boolean | null; strict: boolean; first: boolean }>(
+      `SELECT u."strictMode" AS strict,r.user_id IS NULL AS first,
+       r.reset_at AS "resetAt",r.reset_at <= now() AS ready
+       FROM "user" u LEFT JOIN device_recovery r ON r.user_id=u.id WHERE u.id=$1`,
       [userId],
     ),
     query('SELECT 1 FROM passkey WHERE "userId"=$1 LIMIT 1', [userId]),
   ])
+  if (!account) throw new HttpError(401, "unauthorized")
   return {
     userId,
     current,
     devices,
-    resetAt: account?.resetAt ?? null,
-    first: !account,
+    resetAt: account.resetAt?.toISOString() ?? null,
+    first: account.first,
+    strict: account.strict,
     hasPasskey: !!passkeys.length,
-    canReset: !!account?.ready,
+    canReset: account.ready === true,
     canRemove: devices.some((device) => device.id === current && device.mature),
   }
 }

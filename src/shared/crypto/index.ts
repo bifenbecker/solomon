@@ -188,6 +188,12 @@ export async function open(cipher: string, context: string, author?: string): Pr
   return decoder.decode((await unwrap(cipher, "text", context, author)).bytes)
 }
 
+export async function openQueued(cipher: string, context: string, author: string) {
+  const message = await unwrap(cipher, "text", context, author, true)
+  if (message.id !== (await unlockVault()).id) throw new Error("invalidAuthor")
+  return decoder.decode(message.bytes)
+}
+
 export async function sealFile(
   bytes: Uint8Array,
   context: string,

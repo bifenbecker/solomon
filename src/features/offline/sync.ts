@@ -2,6 +2,7 @@ import { TZDate } from "@date-fns/tz"
 import type { CaseItem, Member } from "@/entities/case"
 import type { Actor } from "@/shared/session"
 import { api, post } from "@/shared/api"
+import { recordId } from "@/shared/record-id"
 import { clearOffline, type Appointment, type Dialog, type Pending, type Snapshot } from "./storage"
 
 export async function checkActor(actor: Actor) {
@@ -142,24 +143,17 @@ async function delivered(actor: Actor, pending: Pending, active: () => boolean) 
     kind: string
     attachment: boolean
   }
-  while (active()) {
-    const page = await api<{ items: Item[]; next: string | null }>(`/api/materials?${params}`)
-    if (
-      page.items.some(
-        (item) =>
-          item.id === id &&
-          item.authorId === actor.id &&
-          item.caseId === caseId &&
-          item.clientId === (clientId ?? null) &&
-          item.kind === "chat" &&
-          !item.attachment,
-      )
-    )
-      return true
-    if (!page.next) return false
-    params.set("before", page.next)
-  }
-  throw new Error("locked")
+  if (!active()) throw new Error("locked")
+  const { items } = await api<{ items: Item[] }>(`/api/materials?${params}`)
+  return items.some(
+    (item) =>
+      item.id === id &&
+      item.authorId === actor.id &&
+      item.caseId === caseId &&
+      item.clientId === (clientId ?? null) &&
+      item.kind === "chat" &&
+      !item.attachment,
+  )
 }
 
 export async function replay(
@@ -174,8 +168,9 @@ export async function replay(
   for (const pending of data.queue) {
     if (!active()) throw new Error("locked")
     const { caseId, clientId, id } = pending
+    let payload = pending
     try {
-      const { recipients, reshare, seal } = await import("@/shared/crypto")
+      const { recipients, reshare, seal, openQueued } = await import("@/shared/crypto")
       const [current, group] = await Promise.all([
         api<CaseItem>(`/api/cases/${caseId}`),
         recipients(caseId, clientId),
@@ -196,7 +191,7 @@ export async function replay(
         ? !sameDevices(fingerprints, pending.fingerprints)
         : !sameDevices(deviceIds, pending.deviceIds)
       const changed = recipientsChanged || !pending.joinedAt
-      if (changed && pending.cipher && (await delivered(actor, pending, active))) {
+      if ((changed || !pending.nonce) && pending.cipher && (await delivered(actor, pending, active))) {
         data = { ...data, queue: data.queue.filter((item) => item.id !== id) }
         await save(data)
         continue
@@ -205,18 +200,24 @@ export async function replay(
         blocked = true
         continue
       }
-      let payload = pending
-      if (changed || pending.text !== undefined) {
-        const context = JSON.stringify(["materials", caseId, clientId ?? null, "chat", id, "body"])
-        const cipher =
-          pending.text !== undefined
-            ? await seal(JSON.stringify({ text: pending.text }), context, group)
-            : recipientsChanged
-              ? await reshare(pending.cipher, context, group, actor.id)
-              : pending.cipher
+      if (changed || !pending.nonce || pending.text !== undefined) {
+        const nonce = pending.nonce ?? id
+        const nextId = recordId(actor.id, "material", nonce)
+        const context = (key: string) =>
+          JSON.stringify(["materials", caseId, clientId ?? null, "chat", key, "body"])
+        let cipher: string
+        if (pending.text !== undefined) {
+          cipher = await seal(JSON.stringify({ text: pending.text }), context(nextId), group)
+        } else if (!pending.nonce) {
+          const text = await openQueued(pending.cipher, context(id), actor.id)
+          cipher = await seal(text, context(nextId), group)
+        } else {
+          cipher = await reshare(pending.cipher, context(id), group, actor.id)
+        }
         await checkActor(actor)
         payload = {
-          id,
+          id: nextId,
+          nonce,
           kind: "chat",
           caseId,
           clientId,
@@ -230,7 +231,8 @@ export async function replay(
       }
       if (!active() || !payload.cipher) throw new Error("locked")
       await post("/api/materials", {
-        id,
+        id: payload.id,
+        nonce: payload.nonce,
         kind: "chat",
         caseId,
         clientId,
@@ -247,9 +249,9 @@ export async function replay(
       if (error.message === "not_found" || error.message === "forbidden") {
         await checkActor(actor)
         revoked = true
-      } else if (error.message !== "conflict" || !(await delivered(actor, pending, active))) throw error
+      } else if (error.message !== "conflict" || !(await delivered(actor, payload, active))) throw error
     }
-    data = { ...data, queue: data.queue.filter((item) => item.id !== id) }
+    data = { ...data, queue: data.queue.filter((item) => item.id !== payload.id) }
     await save(data)
   }
   return { blocked, revoked }

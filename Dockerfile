@@ -4,13 +4,17 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY . .
-RUN node scripts/setup.mjs && npm run build && rm .env
-RUN npm prune --omit=dev --no-fund --no-audit
+RUN --mount=type=cache,target=/app/.next/cache \
+    node scripts/setup.mjs && SOLOMON_STANDALONE=1 npm run build && rm -f .env .next/standalone/.env
+RUN node scripts/standalone.mjs
 
 FROM node:24-bookworm-slim
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-COPY --from=build --chown=node:node /app ./
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/node_modules/zxing-wasm/dist/reader/zxing_reader.wasm ./node_modules/zxing-wasm/dist/reader/
 USER node
 EXPOSE 3000
-CMD ["node","node_modules/next/dist/bin/next","start"]
+CMD ["node","server.js"]
