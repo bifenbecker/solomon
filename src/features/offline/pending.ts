@@ -4,6 +4,7 @@ import { sameDevices, type QueueEvent } from "./sync"
 
 const pending = z.strictObject({
   id: z.uuid(),
+  nonce: z.uuid().optional(),
   kind: z.literal("chat"),
   caseId: z.uuid(),
   clientId: z.string().min(1).max(128).optional(),

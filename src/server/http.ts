@@ -4,6 +4,7 @@ import { config } from "./config.ts"
 import { HttpError } from "./errors.ts"
 import { problem } from "./problem.ts"
 import { requireActor } from "./session.ts"
+import { checkDenials, limit } from "./auth/limits.ts"
 import type { Actor } from "./access.ts"
 
 export async function body(req: Request, limit = 1048576): Promise<unknown> {
@@ -68,5 +69,15 @@ export function publicRoute(handler: Handler) {
 }
 
 export function route(handler: (req: NextRequest, actor: Actor, params: Params) => Promise<unknown>) {
-  return publicRoute(async (req, params) => handler(req, await requireActor(req), params))
+  return publicRoute(async (req, params) => {
+    const actor = await requireActor(req)
+    await checkDenials(actor.id)
+    try {
+      return await handler(req, actor, params)
+    } catch (error) {
+      if (error instanceof HttpError && (error.status === 403 || error.status === 404))
+        await limit(`denied:${actor.id}`, 60, "access_limit")
+      throw error
+    }
+  })
 }

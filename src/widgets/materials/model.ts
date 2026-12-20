@@ -1,5 +1,6 @@
 import { z } from "@/shared/validation"
 import { api, post } from "@/shared/api"
+import { recordId } from "@/shared/record-id"
 import type { Recipient } from "@/shared/crypto"
 
 export type Mode = "chat" | "documents" | "notes"
@@ -33,7 +34,9 @@ export const base = "/api/materials"
 export function accessLost(error: unknown) {
   return (
     error instanceof Error &&
-    ["forbidden", "not_found", "revoked", "unauthorized", "device_required"].includes(error.message)
+    ["forbidden", "not_found", "revoked", "unauthorized", "device_required", "access_limit"].includes(
+      error.message,
+    )
   )
 }
 
@@ -92,8 +95,15 @@ function upload(path: string, payload: unknown, bytes?: Uint8Array, signal?: Abo
   return api(path, { method: "POST", body: form, signal })
 }
 
-export async function send(scope: Scope, text: string, file: File | null, recipients: Recipient[]) {
-  const id = crypto.randomUUID()
+export async function send(
+  actorId: string,
+  scope: Scope,
+  text: string,
+  file: File | null,
+  recipients: Recipient[],
+) {
+  const nonce = crypto.randomUUID()
+  const id = recordId(actorId, "material", nonce)
   const item = { ...scope, clientId: scope.clientId ?? null, id }
   const data = content.parse({ text, file: file ? { name: file.name, size: file.size } : undefined })
   const deviceIds = recipients.map((r) => r.id)
@@ -105,14 +115,14 @@ export async function send(scope: Scope, text: string, file: File | null, recipi
       const bytes = file
         ? await sealFile(new Uint8Array(await file.arrayBuffer()), context(item, "file"), recipients)
         : undefined
-      await upload(base, { ...scope, id, cipher, deviceIds }, bytes)
+      await upload(base, { ...scope, id, nonce, cipher, deviceIds }, bytes)
       return "sent"
     } catch (error) {
       if (!(error instanceof TypeError)) throw error
     }
   }
   if (scope.kind !== "chat" || file) throw new Error("offline")
-  const payload = { ...scope, id, deviceIds, ...(cipher ? { cipher } : { text: data.text }) }
+  const payload = { ...scope, id, nonce, deviceIds, ...(cipher ? { cipher } : { text: data.text }) }
   const detail = {
     path: base,
     payload,

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { recordId } from "../../shared/record-id.ts"
 import { authorize, type Actor } from "../access.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
@@ -48,6 +49,7 @@ export async function listEvents(actor: Actor, params: URLSearchParams) {
 
 const common = {
   id: z.uuid(),
+  nonce: z.uuid().optional(),
   startsAt: instant,
   updatedAt: instant.optional(),
   reminders: z
@@ -108,6 +110,8 @@ export async function hasEvent(
 
 export async function writeEvent(actor: Actor, data: unknown, id?: string) {
   const event = input.parse(data)
+  if (!id && (!event.nonce || event.id !== recordId(actor.id, "event", event.nonce)))
+    throw new HttpError(400, "invalid_input")
   if (id && (event.id !== id || !event.updatedAt)) throw new HttpError(400, "invalid_event")
   const caseId = event.kind === "personal" ? null : event.caseId
   return transaction(async (q) => {
@@ -163,8 +167,10 @@ export async function deleteEvent(actor: Actor, id: string, version: string | nu
   const updatedAt = instant.parse(version)
   return transaction(async (q) => {
     const [event] = await q<{ case_id: string | null }>(
-      `SELECT case_id FROM events WHERE id=$1 AND source IN ('manual','mcp')
-        AND (case_id IS NOT NULL OR (kind='personal' AND user_id=$2))`,
+      `SELECT e.case_id FROM events e WHERE e.id=$1 AND e.source IN ('manual','mcp')
+        AND ((e.case_id IS NULL AND e.kind='personal' AND e.user_id=$2)
+          OR EXISTS (SELECT 1 FROM members m WHERE m.case_id=e.case_id AND m.user_id=$2
+            AND m.role IN ('lead','lawyer')))`,
       [id, actor.id],
     )
     if (!event) throw new HttpError(404, "not_found")

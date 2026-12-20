@@ -69,7 +69,7 @@ export function Composer({
     setBusy(true)
     const unchanged = trackDraft()
     try {
-      const state = await send(scope, text.trim(), file, keys.data)
+      const state = await send(actor.id, scope, text.trim(), file, keys.data)
       if (!chat || (unchanged() && (drafts.get(key) ?? draft) === text)) edit("")
       setFile(null)
       if (state === "sent") {

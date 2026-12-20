@@ -94,11 +94,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     } catch (reason) {
       const problem = reason instanceof ApiProblem ? reason : undefined
       if (create)
-        setOfferLogin(
-          !problem ||
-            ["registration_failed", "registration_conflict"].includes(problem.code) ||
-            problem.status >= 500,
-        )
+        setOfferLogin(!problem || problem.code === "registration_failed" || problem.status >= 500)
       if (problem?.field === "phone") {
         setFieldError("phone", { message: t("badPhone") }, { shouldFocus: true })
         toast.error(t("badPhone"), { id: "auth" })
