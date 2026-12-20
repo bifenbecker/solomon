@@ -76,9 +76,10 @@ function Links({
   const t = useTranslations("shell")
   return items.map((key) => {
     const Icon = icons[key]
+    const DestinationLink = key === "devices" ? "a" : Link
     const active = current(path, key)
     const link = (
-      <Link
+      <DestinationLink
         key={key}
         href={href(key)}
         aria-current={active ? "page" : undefined}
@@ -106,7 +107,7 @@ function Links({
         <span className={cn("max-w-full wrap-anywhere", layout === "sidebar" && "max-lg:sr-only")}>
           {t(key)}
         </span>
-      </Link>
+      </DestinationLink>
     )
     return layout === "panel" ? (
       <SheetClose asChild key={key}>

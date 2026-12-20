@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { getLocale } from "next-intl/server"
 import { NextIntlClientProvider } from "next-intl"
-import { Providers } from "@/_app/providers"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -21,9 +20,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
   return (
     <html lang={locale}>
       <body>
-        <NextIntlClientProvider>
-          <Providers>{children}</Providers>
-        </NextIntlClientProvider>
+        <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>
   )

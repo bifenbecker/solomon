@@ -9,6 +9,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
 import { z } from "zod"
 import { confirmDeviceChange } from "@/features/auth"
+import { signOut } from "@/features/auth/logout"
 import { api, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
 import {
@@ -54,6 +55,7 @@ function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "si
 
 export function DevicesPage({ initial, name }: { initial: DeviceState; name: string }) {
   const t = useTranslations("devices")
+  const common = useTranslations("common")
   const locale = useLocale()
   const cache = useQueryClient()
   const {
@@ -200,13 +202,8 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
           disabled={busy}
           onClick={() =>
             run(async () => {
-              await post("/api/auth/sign-out")
-              cache.clear()
-              try {
-                await (await import("@/features/offline/storage")).clearOffline()
-              } finally {
-                location.replace("/login")
-              }
+              if (!window.confirm(common("logoutConfirm"))) return
+              await signOut(cache)
             })
           }
         >

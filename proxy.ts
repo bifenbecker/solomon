@@ -18,7 +18,6 @@ export function proxy(request: NextRequest) {
     "frame-ancestors 'none'",
   ].join("; ")
   const headers = new Headers(request.headers)
-  headers.set("x-section", request.nextUrl.pathname.split("/")[1])
   headers.set("Content-Security-Policy", policy)
   headers.set("x-nonce", nonce)
   const response = NextResponse.next({ request: { headers } })

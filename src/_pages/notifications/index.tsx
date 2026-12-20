@@ -20,7 +20,7 @@ import Link from "next/link"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { PushSettings } from "@/features/push"
-import { api, post } from "@/shared/api"
+import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Badge, Button, Card, Skeleton } from "@/shared/ui"
 
@@ -76,7 +76,13 @@ export function NotificationsPage() {
     getNextPageParam: (page) => page.nextCursor,
   })
   const mark = useMutation({
-    mutationFn: (id: string | null) => post("/api/notifications", id ? { id } : { all: true }, "PATCH"),
+    mutationFn: (id: string | null) =>
+      api("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(id ? { id } : { all: true }),
+        keepalive: true,
+      }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
     onError: () => toast.error(t("markError")),
   })
@@ -160,9 +166,10 @@ export function NotificationsPage() {
                     ? `${t(item.eventKind)} · ${formatter.format(new Date(item.startsAt))}`
                     : t(`notice.${kind}`)
                 const createdAt = formatter.format(new Date(item.createdAt))
+                const NoticeLink = item.href === "/devices" ? "a" : Link
                 return (
                   <li key={item.id} className="flex items-center gap-1 px-2">
-                    <Link
+                    <NoticeLink
                       href={item.href}
                       onClick={() => {
                         if (!item.readAt) mark.mutate(item.id)
@@ -190,7 +197,7 @@ export function NotificationsPage() {
                           {item.urgent && <Badge variant="warning">{t("urgent")}</Badge>}
                         </div>
                       </div>
-                    </Link>
+                    </NoticeLink>
                     {!item.readAt && (
                       <Button
                         variant="ghost"

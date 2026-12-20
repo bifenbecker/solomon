@@ -113,7 +113,7 @@ export function InvitePage() {
                 </>
               ) : me.data.deviceRequired ? (
                 <Button asChild>
-                  <Link href="/devices">{t("trustDevice")}</Link>
+                  <a href="/devices">{t("trustDevice")}</a>
                 </Button>
               ) : (
                 <>
