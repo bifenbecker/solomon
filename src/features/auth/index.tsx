@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Fingerprint, KeyRound, Plus, Trash2 } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
-import { api, post } from "@/shared/api"
+import { api, post, problemDetail } from "@/shared/api"
 import {
   Button,
   Card,
@@ -73,20 +73,12 @@ export function AuthSettings() {
       if (action !== "change-password")
         await Promise.all([keys.refetch(), cache.invalidateQueries({ queryKey: ["devices"] })])
     } catch (reason) {
-      const code = reason instanceof Error ? reason.message : ""
-      setError(
-        t(
-          code === "rate_limit"
-            ? "limit"
-            : code === "confirmation_failed"
-              ? "badPassword"
-              : code === "key_limit"
-                ? "keyLimit"
-                : code === "invalid_passkey" || reason instanceof DOMException
-                  ? "keyError"
-                  : "changeFailed",
-        ),
+      const message = problemDetail(
+        reason,
+        t(reason instanceof DOMException ? "keyError" : "changeFailed"),
       )
+      setError(message)
+      toast.error(message)
     } finally {
       setBusy(false)
     }

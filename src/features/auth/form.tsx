@@ -4,7 +4,8 @@ import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
-import { post } from "@/shared/api"
+import { toast, Toaster } from "sonner"
+import { api, ApiProblem, post } from "@/shared/api"
 import { writeSession } from "@/shared/session"
 import { Button } from "@/shared/ui/button"
 import { Field, FieldError, Input, Label } from "@/shared/ui/field"
@@ -21,57 +22,132 @@ type Fields = {
 
 const trim = (value: string) => value.trim()
 
+function formatPhone(input: HTMLInputElement, event: Event) {
+  const raw = input.value
+  if (!/^\+?[\d ()-]*$/.test(raw)) return
+  const pos = input.selectionStart ?? raw.length
+  const digits = raw.replace(/\D/g, "")
+  const plus = raw.startsWith("+")
+  const prefix = digits.startsWith("380") ? "380" : ""
+  if (plus && !prefix) return
+  const local = digits.slice(prefix.length)
+  const parts = local.match(
+    local.startsWith("0")
+      ? /^(\d{1,3})(\d{0,3})(\d{0,2})(\d{0,2})$/
+      : /^(\d{1,2})(\d{0,3})(\d{0,2})(\d{0,2})$/,
+  )
+  if (!parts && local) return
+  const value = (plus ? "+" : "") + [prefix, ...(parts?.slice(1) ?? [])].filter(Boolean).join(" ")
+  if (value === raw) return
+  let count = raw.slice(0, pos).replace(/[^\d+]/g, "").length
+  let caret = 0
+  while (count && caret < value.length) if (value[caret++] !== " ") count--
+  if (event instanceof InputEvent && event.inputType === "deleteContentForward" && value[caret] === " ")
+    caret++
+  input.value = value
+  input.setSelectionRange(caret, caret)
+}
+
 export function AuthForm({ registering, invited }: { registering: boolean; invited: boolean }) {
   const t = useTranslations("auth")
   const [keyBusy, setKeyBusy] = useState(false)
   const [error, setError] = useState("")
+  const [offerLogin, setOfferLogin] = useState(false)
+  const [loginBusy, setLoginBusy] = useState(false)
+  const [destination, setDestination] = useState("")
   const {
     register,
     handleSubmit,
+    getValues,
+    clearErrors,
+    trigger,
     setError: setFieldError,
     formState: { errors, isSubmitting },
-  } = useForm<Fields>()
-  const busy = keyBusy || isSubmitting
-  const submit = handleSubmit(async (values) => {
+  } = useForm<Fields>({ reValidateMode: "onSubmit" })
+  const busy = keyBusy || loginBusy || isSubmitting || !!destination
+  function report(message: string) {
+    setError(message)
+    toast.error(message, { id: "auth" })
+  }
+  async function enter(created: boolean) {
+    const session = await api<{ actor: unknown; deviceRequired?: boolean }>("/api/me")
+    if (!session.actor && !session.deviceRequired) {
+      setOfferLogin(registering)
+      report(t("cookies"))
+      return
+    }
+    const next = session.deviceRequired ? "/devices" : "/"
+    setDestination(next)
+    toast.success(t(created ? "created" : "signedIn"), { id: "auth" })
+    window.location.replace(next)
+  }
+  async function submit(values: Fields, create: boolean) {
     setError("")
+    toast.dismiss("auth")
     try {
-      if (registering) {
+      if (create) {
         await post("/api/auth/register", { ...values, invited })
         writeSession("solomon-new-account", "1")
       } else await post("/api/auth/login", { phone: values.phone, password: values.password })
-      window.location.assign("/")
+      await enter(create)
     } catch (reason) {
-      const code = reason instanceof Error ? reason.message : ""
-      if (code === "invalid_input")
-        setFieldError("phone", { message: t("badPhone") }, { shouldFocus: true })
-      else
-        setError(
-          t(
-            code === "invalid_login"
-              ? "badLogin"
-              : code === "registration_failed"
-                ? "registrationFailed"
-                : code === "rate_limit"
-                  ? "limit"
-                  : "unavailable",
-          ),
+      const problem = reason instanceof ApiProblem ? reason : undefined
+      if (create)
+        setOfferLogin(
+          !problem ||
+            ["registration_failed", "registration_conflict"].includes(problem.code) ||
+            problem.status >= 500,
         )
+      if (problem?.field === "phone") {
+        setFieldError("phone", { message: t("badPhone") }, { shouldFocus: true })
+        toast.error(t("badPhone"), { id: "auth" })
+        return
+      }
+      report(problem?.detail ?? t(create ? "uncertain" : "unavailable"))
     }
-  })
+  }
+  async function loginExisting() {
+    setLoginBusy(true)
+    clearErrors()
+    try {
+      if (!(await trigger("phone", { shouldFocus: true }))) return
+      const values = getValues()
+      if (!values.password) {
+        setFieldError("password", { message: t("required") }, { shouldFocus: true })
+        return
+      }
+      await submit(values, false)
+    } finally {
+      setLoginBusy(false)
+    }
+  }
+  const submitForm = handleSubmit(
+    (values) => submit(values, registering),
+    (invalid) => {
+      setError("")
+      toast.error(t("checkFields"), { description: Object.values(invalid)[0]?.message, id: "auth" })
+    },
+  )
   async function signInWithKey() {
     setError("")
     setKeyBusy(true)
     try {
       await authenticate()
-      window.location.assign("/")
+      await enter(false)
     } catch (reason) {
-      setError(t(reason instanceof Error && reason.message === "rate_limit" ? "limit" : "keyError"))
+      report(reason instanceof ApiProblem && reason.detail ? reason.detail : t("keyError"))
     } finally {
       setKeyBusy(false)
     }
   }
   return (
     <div className="mt-6">
+      <Toaster
+        position="top-center"
+        closeButton
+        theme="light"
+        toastOptions={{ className: "!font-sans" }}
+      />
       {!registering && (
         <>
           <Button
@@ -93,7 +169,13 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
           </div>
         </>
       )}
-      <form method="post" className="space-y-4" onSubmit={submit} noValidate aria-busy={busy}>
+      <form
+        method="post"
+        className="space-y-4 [&_input]:transition-none"
+        onSubmit={submitForm}
+        noValidate
+        aria-busy={busy}
+      >
         {registering && (
           <div className="grid gap-4 min-[420px]:grid-cols-2">
             {(["firstName", "lastName"] as const).map((field) => (
@@ -127,11 +209,13 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
               pattern: { value: /^\+?[\d ()-]+$/, message: t("badPhone") },
               maxLength: { value: 40, message: t("badPhone") },
             })}
+            onInput={(event) => formatPhone(event.currentTarget, event.nativeEvent)}
             required
             id="phone"
             type="tel"
+            maxLength={40}
             autoComplete={registering ? "tel" : "username"}
-            placeholder="+380 67 123 45 67"
+            placeholder="067 123 45 67"
             aria-invalid={!!errors.phone}
             aria-describedby="phone-error"
           />
@@ -177,7 +261,23 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
           </details>
         )}
         <FieldError>{error}</FieldError>
-        <Button type="submit" className="w-full" disabled={busy} size="lg">
+        {offerLogin && !destination && (
+          <Button type="button" className="w-full" disabled={busy} onClick={loginExisting}>
+            {t(loginBusy ? "working" : "loginNow")}
+          </Button>
+        )}
+        {destination && (
+          <Button asChild className="w-full">
+            <a href={destination}>{t("continue")}</a>
+          </Button>
+        )}
+        <Button
+          type="submit"
+          variant={offerLogin ? "outline" : "default"}
+          className="w-full"
+          disabled={busy}
+          size="lg"
+        >
           {t(isSubmitting ? "working" : registering ? "create" : "login")}
           {isSubmitting ? (
             <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />

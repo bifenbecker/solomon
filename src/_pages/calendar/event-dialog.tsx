@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl"
 import { useForm, useWatch } from "react-hook-form"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
-import { api, post } from "@/shared/api"
+import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import {
   AlertDialog,
@@ -158,18 +158,9 @@ export function EventDialog({ date, event, title, caseId, onClose }: Props) {
     onClose(next)
   }
   function showError(reason: unknown) {
-    const code = reason instanceof Error ? reason.message : ""
-    setError(
-      t(
-        code === "duplicate_event"
-          ? "duplicate"
-          : code === "event_changed"
-            ? "changed"
-            : code === "device_changed"
-              ? "devicesChanged"
-              : "saveError",
-      ),
-    )
+    const message = problemDetail(reason, t("saveError"))
+    setError(message)
+    toast.error(message)
   }
   const submit = handleSubmit(async (values) => {
     setError("")

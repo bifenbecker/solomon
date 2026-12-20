@@ -1,3 +1,18 @@
+export class ApiProblem extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+    readonly detail?: string,
+    readonly field?: string,
+  ) {
+    super(code)
+  }
+}
+
+export function problemDetail(reason: unknown, fallback: string) {
+  return reason instanceof ApiProblem && reason.detail ? reason.detail : fallback
+}
+
 export function api<T>(path: string, init?: RequestInit): Promise<T>
 export async function api(path: string, init?: RequestInit): Promise<unknown> {
   if (!path.startsWith("/api/")) throw new Error("invalid_path")
@@ -11,13 +26,17 @@ export async function api(path: string, init?: RequestInit): Promise<unknown> {
   })
   if (!res.ok) {
     const data: unknown = await res.json().catch(() => null)
-    const code =
-      data && typeof data === "object" && "error" in data && typeof data.error === "string"
-        ? data.error
-        : "request_failed"
+    const problem = data && typeof data === "object" ? (data as Record<string, unknown>) : {}
+    const key = problem.code ?? problem.error
+    const code = typeof key === "string" ? key : "request_failed"
     if (res.status === 401 || code === "device_required")
       window.dispatchEvent(new CustomEvent("solomon:expired"))
-    throw new Error(code)
+    throw new ApiProblem(
+      code,
+      res.status,
+      typeof problem.detail === "string" ? problem.detail : undefined,
+      typeof problem.field === "string" ? problem.field : undefined,
+    )
   }
   return res.status === 204 ? undefined : res.json()
 }

@@ -12,7 +12,7 @@ import { toast } from "sonner"
 import { Button, Card, Field, FieldDescription, FieldError, Input, Label, Textarea } from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
-import { post } from "@/shared/api"
+import { post, problemDetail } from "@/shared/api"
 
 const keys = ["court", "proceeding", "judge", "category", "stage"] as const
 const splitTags = (value: string) => [
@@ -88,11 +88,9 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
       else if (Object.keys(payload).length)
         await post(`/api/cases/${id}`, { ...payload, updatedAt: item.updatedAt }, "PATCH")
     } catch (error) {
-      setError("root", {
-        message: t(
-          error instanceof Error && error.message === "case_changed" ? "caseChanged" : "saveError",
-        ),
-      })
+      const message = problemDetail(error, t("saveError"))
+      setError("root", { message })
+      toast.error(message)
       return
     }
     const changedMatch = fields.includes("court") || fields.includes("proceeding")
