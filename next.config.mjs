@@ -1,6 +1,7 @@
 import createNextIntlPlugin from "next-intl/plugin"
 
 const config = {
+  output: process.env.SOLOMON_STANDALONE === "1" ? "standalone" : undefined,
   agentRules: false,
   poweredByHeader: false,
   devIndicators: false,
