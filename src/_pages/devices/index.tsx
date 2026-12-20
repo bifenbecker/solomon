@@ -1,16 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } from "lucide-react"
+import { ArrowRight, Copy, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
 import { z } from "@/shared/validation"
 import { confirmDeviceChange } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
-import { api, post } from "@/shared/api"
+import { api, ApiProblem, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
 import {
   Badge,
@@ -36,6 +36,21 @@ type Confirmation =
   | { kind: "approve"; device: Enrollment }
   | { kind: "reset" | "replace" }
 type Step = "start" | "code" | "pair" | "recover" | "scan"
+
+function deviceName(fallback: string) {
+  const ua = navigator.userAgent
+  const browser = /Edg/.test(ua)
+    ? "Edge"
+    : /Firefox|FxiOS/.test(ua)
+      ? "Firefox"
+      : /Chrome|CriOS/.test(ua)
+        ? "Chrome"
+        : /Safari/.test(ua)
+          ? "Safari"
+          : fallback
+  const platform = ua.match(/iPhone|iPad|Android|Windows|Macintosh/)?.[0] ?? ua.match(/Linux/)?.[0]
+  return platform ? `${browser} · ${platform}` : browser
+}
 
 function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "signingFingerprint"> }) {
   const t = useTranslations("devices")
@@ -74,8 +89,8 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [draft, setDraft] = useState<Draft>()
-  const [label, setLabel] = useState(t("defaultLabel"))
   const [code, setCode] = useState("")
+  const [loadFailed, setLoadFailed] = useState(false)
   const [revokeId, setRevokeId] = useState("")
   const [saved, setSaved] = useState(false)
   const [scanning, setScanning] = useState(false)
@@ -85,6 +100,20 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   const trusted = !!state.current && !missing
   const full = state.devices.length >= 3
   const replacement = full ? state.devices.find((device) => device.id === revokeId) : undefined
+  useEffect(() => {
+    if (!state.first) return
+    let active = true
+    void import("@/shared/crypto")
+      .then(({ newRecoveryCode }) => {
+        if (active) setCode(newRecoveryCode())
+      })
+      .catch(() => {
+        if (active) setLoadFailed(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [state.first])
   const formatDate = (date: string) =>
     new Date(date).toLocaleString(locale, {
       dateStyle: "medium",
@@ -131,7 +160,12 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
         "badPair",
         "device_required",
       ]
-      setError(t(allowed.includes(message) ? message : "failed"))
+      const detail =
+        reason instanceof ApiProblem && reason.detail
+          ? reason.detail
+          : t(allowed.includes(message) ? message : "failed")
+      setError(detail)
+      toast.error(detail, { id: "device-action" })
     } finally {
       setBusy(false)
     }
@@ -140,7 +174,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
   function setup(mode: "pair" | "code" | "recover") {
     void run(async () => {
       const crypto = await import("@/shared/crypto")
-      const pending = await crypto.begin(initial.userId, label.trim())
+      const pending = await crypto.begin(initial.userId, deviceName(t("defaultLabel")))
       setDraft(pending)
       setCode(mode === "code" ? crypto.newRecoveryCode() : "")
       setStep(mode)
@@ -216,7 +250,9 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
         <h1 className="font-heading text-3xl font-semibold text-primary">
           {t(trusted ? "title" : state.first ? "first" : "connect")}
         </h1>
-        <p className="text-muted-foreground">{t(trusted ? "manageHelp" : "setupHelp")}</p>
+        <p className="text-muted-foreground">
+          {t(trusted ? "manageHelp" : state.first ? "firstHelp" : "setupHelp")}
+        </p>
       </div>
       {isError && <FieldError>{t("failed")}</FieldError>}
       {state.resetAt && (
@@ -307,61 +343,74 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
               </div>
             </>
           )}
-          {step === "start" && !trusted && (
+          {step === "start" && !trusted && !state.first && (
             <>
               {missing && <p className="text-warning">{t("missingVault")}</p>}
-              <Field>
-                <Label htmlFor="device-label">{t("label")}</Label>
-                <Input
-                  id="device-label"
-                  autoComplete="off"
-                  maxLength={64}
-                  value={label}
-                  onChange={(event) => setLabel(event.target.value)}
-                />
-              </Field>
-              {state.first ? (
-                <Button disabled={!label.trim()} onClick={() => setup("code")} className="w-full">
+              <p className="text-sm">{t("privateWindow")}</p>
+              <div className="flex flex-col gap-3">
+                {full ? (
+                  <p>{t("limit")}</p>
+                ) : (
+                  <Button onClick={() => setup("pair")}>
+                    <QrCode aria-hidden="true" />
+                    {t("byQR")}
+                  </Button>
+                )}
+                <Button variant="outline" onClick={() => setup("recover")}>
                   <KeyRound aria-hidden="true" />
-                  {t("generate")}
+                  {t("byCode")}
                 </Button>
-              ) : (
-                <>
-                  <div className="flex flex-col gap-3">
-                    {full ? (
-                      <p>{t("limit")}</p>
-                    ) : (
-                      <Button disabled={!label.trim()} onClick={() => setup("pair")}>
-                        <QrCode aria-hidden="true" />
-                        {t("byQR")}
-                      </Button>
-                    )}
-                    <Button disabled={!label.trim()} variant="outline" onClick={() => setup("recover")}>
-                      <KeyRound aria-hidden="true" />
-                      {t("byCode")}
-                    </Button>
-                  </div>
-                  {state.canReset && (
-                    <Button variant="destructive" disabled={!label.trim()} onClick={() => setup("code")}>
-                      {t("replace")}
-                    </Button>
-                  )}
-                  {!state.resetAt && (
-                    <Button variant="link" onClick={() => setConfirmation({ kind: "reset" })}>
-                      {t("lost")}
-                    </Button>
-                  )}
-                </>
+              </div>
+              {state.canReset && (
+                <Button variant="destructive" onClick={() => setup("code")}>
+                  {t("replace")}
+                </Button>
+              )}
+              {!state.resetAt && (
+                <Button variant="link" onClick={() => setConfirmation({ kind: "reset" })}>
+                  {t("lost")}
+                </Button>
               )}
             </>
           )}
-          {step === "code" && draft && (
+          {state.first &&
+            !code &&
+            (loadFailed ? (
+              <>
+                <FieldError>{common("error")}</FieldError>
+                <Button onClick={() => location.reload()}>{common("retry")}</Button>
+              </>
+            ) : (
+              <output>{t("working")}</output>
+            ))}
+          {((state.first && code) || (step === "code" && draft)) && (
             <>
-              <h2>{t("code")}</h2>
-              <p>{t("codeHelp")}</p>
-              <code className="block rounded-lg bg-muted p-4 text-lg tracking-wide break-all select-all">
+              <h2 className="font-heading text-xl font-semibold text-primary">{t("code")}</h2>
+              <code
+                className="block rounded-lg bg-muted p-4 text-lg tracking-wide wrap-anywhere select-all"
+                dir="ltr"
+              >
                 {code}
               </code>
+              <Button
+                type="button"
+                className="w-full"
+                variant="outline"
+                disabled={!code}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(code)
+                    toast.success(t("copied"))
+                  } catch {
+                    toast.error(t("copyFailed"))
+                  }
+                }}
+              >
+                <Copy aria-hidden="true" />
+                {t("copy")}
+              </Button>
+              <p>{t("codeHelp")}</p>
+              <p className="text-sm text-muted-foreground">{t("privateWindow")}</p>
               <Label className="min-h-11 cursor-pointer">
                 <input
                   type="checkbox"
@@ -373,17 +422,19 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
               </Label>
               <Button
                 className="w-full"
-                disabled={!saved}
+                disabled={!saved || !code}
                 onClick={() => {
                   if (!state.first) setConfirmation({ kind: "replace" })
                   else
                     void run(async () => {
-                      await (await import("@/shared/crypto")).initialize(draft, code)
+                      const crypto = await import("@/shared/crypto")
+                      const first = await crypto.begin(initial.userId, deviceName(t("defaultLabel")))
+                      await crypto.initialize(first, code)
                       location.replace("/")
                     })
                 }}
               >
-                {t("finish")}
+                {t(busy ? "working" : state.first ? "finishFirst" : "finish")}
               </Button>
             </>
           )}
@@ -507,7 +558,7 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
               </Button>
             </>
           )}
-          {step !== "start" && (
+          {!state.first && step !== "start" && (
             <Button variant="ghost" onClick={back}>
               {t("back")}
             </Button>

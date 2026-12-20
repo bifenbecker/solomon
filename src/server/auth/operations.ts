@@ -68,7 +68,8 @@ const purpose = z.enum(["add-key", "remove-key", "change-password", "device", "m
 const confirmation = z.strictObject({ password: z.string().min(1).max(128) })
 
 function success(result: Response, error: string) {
-  if (!result.ok) throw new HttpError(result.status >= 500 ? 503 : 400, error)
+  if (result.status >= 500) throw new HttpError(503, "auth_unavailable")
+  if (!result.ok) throw new HttpError(400, error)
   const response = Response.json({ ok: true })
   for (const cookie of result.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie)
   return response
@@ -88,6 +89,11 @@ export async function register(headers: Headers, data: unknown) {
       lawyer: !input.invited,
     },
   })
+  if (result.status === 422) {
+    const problem = await result.json()
+    if (problem.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL")
+      throw new HttpError(409, "registration_conflict")
+  }
   return success(result, "registration_failed")
 }
 

@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { useDraft } from "@/features/offline"
 import { translate } from "@/features/offline/locale"
+import { problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Button, FieldError, Textarea } from "@/shared/ui"
 import { accessLost, send, type Scope } from "./model"
@@ -78,15 +79,12 @@ export function Composer({
     } catch (reason) {
       if (accessLost(reason)) {
         onDenied(reason)
-      } else if (reason instanceof Error && reason.message === "recipients_changed") {
-        setError(t("changed"))
-        void keys.refetch()
-      } else if (reason instanceof Error && reason.message === "storage_limit") {
-        setError(t("storageLimit"))
-      } else if (reason instanceof Error && reason.message === "rate_limit") {
-        setError(t("rateLimit"))
       } else {
-        setError(t("sendError"))
+        const changed = reason instanceof Error && reason.message === "recipients_changed"
+        if (changed) void keys.refetch()
+        const message = problemDetail(reason, t(changed ? "changed" : "sendError"))
+        setError(message)
+        toast.error(message)
       }
     } finally {
       setBusy(false)

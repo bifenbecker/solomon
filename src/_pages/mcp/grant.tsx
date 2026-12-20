@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { authenticate } from "@/features/auth/passkey"
-import { api, post } from "@/shared/api"
+import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import {
   Button,
@@ -95,16 +95,12 @@ export function GrantForm() {
       void client.invalidateQueries({ queryKey: ["mcp"] })
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : ""
-      if (
-        code === "confirmation_failed" ||
-        code === "invalid_passkey" ||
-        reason instanceof DOMException
-      ) {
-        setError(t("confirmFailed"))
-        void keys.refetch()
-      } else {
-        setError(code === "mcp_limit" ? t("limit") : t("grantFailed"))
-      }
+      const confirmationFailed =
+        code === "confirmation_failed" || code === "invalid_passkey" || reason instanceof DOMException
+      if (confirmationFailed) void keys.refetch()
+      const message = problemDetail(reason, t(confirmationFailed ? "confirmFailed" : "grantFailed"))
+      setError(message)
+      toast.error(message)
     } finally {
       setBusy(false)
     }

@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server"
 import { ZodError } from "zod"
 import { config } from "./config.ts"
 import { HttpError } from "./errors.ts"
+import { problem } from "./problem.ts"
 import { requireActor } from "./session.ts"
 import type { Actor } from "./access.ts"
 
@@ -41,9 +42,8 @@ export function publicRoute(handler: Handler) {
       response.headers.set("Cache-Control", "private, no-store, no-transform")
       return response
     } catch (error) {
-      if (error instanceof ZodError) return Response.json({ error: "invalid_input" }, { status: 400 })
-      if (error instanceof HttpError)
-        return Response.json({ error: error.code }, { status: error.status })
+      if (error instanceof ZodError) return problem(req, 400, "invalid_input", error.issues[0]?.path[0])
+      if (error instanceof HttpError) return problem(req, error.status, error.code)
       const tag = error instanceof Error ? error.name : "unknown"
       const code =
         error &&
@@ -62,7 +62,7 @@ export function publicRoute(handler: Handler) {
           ? error.stack?.split("\n").find((line) => line.trimStart().startsWith("at "))
           : "",
       )
-      return Response.json({ error: "internal" }, { status: 500 })
+      return problem(req, 500, "internal")
     }
   }
 }
