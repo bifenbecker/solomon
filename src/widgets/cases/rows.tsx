@@ -109,7 +109,8 @@ type Props = {
   items: CaseItem[]
   initialOffset: number
   measurements?: VirtualItem[]
-  onVisit: (offset: number, measurements: VirtualItem[]) => void
+  visited?: string
+  onVisit: (offset: number, measurements: VirtualItem[], visited: string) => void
   hasMore: boolean
   loading: boolean
   failed: boolean
@@ -120,6 +121,7 @@ type Props = {
 export function CaseRows({
   items,
   initialOffset,
+  visited,
   measurements,
   onVisit,
   hasMore,
@@ -147,6 +149,15 @@ export function CaseRows({
     },
   })
   const visible = virtual.getVirtualItems()
+  const restore = useRef(visited)
+  useEffect(() => {
+    if (!restore.current || !visible.length) return
+    const link = scroll.current?.querySelector<HTMLAnchorElement>(`a[href="/cases/${restore.current}"]`)
+    if (link) {
+      restore.current = undefined
+      link.focus({ preventScroll: true })
+    }
+  }, [visible])
   const nearby = (virtual.range?.endIndex ?? -1) >= items.length - 5
   useEffect(() => {
     if (nearby && hasMore && !loading && !failed) onMore()
@@ -184,7 +195,9 @@ export function CaseRows({
                     item={item}
                     text={partyText(item)}
                     onFocusChange={setFocus}
-                    onVisit={() => onVisit(scroll.current?.scrollTop ?? 0, virtual.takeSnapshot())}
+                    onVisit={() =>
+                      onVisit(scroll.current?.scrollTop ?? 0, virtual.takeSnapshot(), item.id)
+                    }
                   />
                 </div>
               </li>

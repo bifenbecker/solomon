@@ -1,25 +1,41 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
-import { useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
+import { useDraft } from "@/features/offline"
+import { translate } from "@/features/offline/locale"
 import { useActor } from "@/shared/session"
 import { Button, FieldError, Textarea } from "@/shared/ui"
-import { send, type Scope } from "./model"
+import { accessLost, send, type Scope } from "./model"
 
-export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: number }) {
+export function Composer({
+  scope,
+  maxFileBytes,
+  drafts,
+  onDenied,
+}: {
+  scope: Scope
+  maxFileBytes: number
+  drafts: Map<string, string>
+  onDenied: (error: unknown) => void
+}) {
   const t = useTranslations("materials")
+  const locale = useLocale()
   const actor = useActor()
   const client = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
-  const [text, setText] = useState("")
+  const chat = scope.kind === "chat"
+  const key = scope.clientId ?? ""
+  const { draft, persist, trackDraft } = useDraft(actor, scope.caseId, scope.clientId)
+  const [edited, setEdited] = useState(() => (chat ? drafts.get(key) : ""))
+  const text = edited ?? draft ?? ""
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const docs = scope.kind === "documents"
-  const chat = scope.kind === "chat"
   const keys = useQuery({
     queryKey: ["members", "material-keys", actor.deviceId, scope.caseId, scope.clientId],
     queryFn: async () => (await import("@/shared/crypto")).recipients(scope.caseId, scope.clientId),
@@ -30,6 +46,16 @@ export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: 
   const valid = docs ? !!file : !!text.trim() || !!file
   const action = docs ? t("upload") : chat ? t("send") : t("save")
   const limit = t("limit", { mb: maxFileBytes / 1024 / 1024 })
+  useEffect(() => {
+    if (accessLost(keys.error)) onDenied(keys.error)
+  }, [keys.error, onDenied])
+
+  function edit(value: string) {
+    setEdited(value)
+    if (!chat) return
+    drafts.set(key, value)
+    void persist(value).catch(() => toast.error(translate(locale)("notSaved"), { id: "draft" }))
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -40,16 +66,19 @@ export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: 
     }
     setError("")
     setBusy(true)
+    const unchanged = trackDraft()
     try {
       const state = await send(scope, text.trim(), file, keys.data)
-      setText("")
+      if (!chat || (unchanged() && (drafts.get(key) ?? draft) === text)) edit("")
       setFile(null)
       if (state === "sent") {
         void client.invalidateQueries({ queryKey: ["materials", scope.caseId] })
         if (!chat) toast.success(t("saved"))
       }
     } catch (reason) {
-      if (reason instanceof Error && reason.message === "recipients_changed") {
+      if (accessLost(reason)) {
+        onDenied(reason)
+      } else if (reason instanceof Error && reason.message === "recipients_changed") {
         setError(t("changed"))
         void keys.refetch()
       } else if (reason instanceof Error && reason.message === "storage_limit") {
@@ -64,6 +93,7 @@ export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: 
     }
   }
 
+  if (accessLost(keys.error)) return null
   return (
     <form onSubmit={submit} className="space-y-2 bg-card p-3 sm:p-4">
       {file && (
@@ -118,7 +148,7 @@ export function Composer({ scope, maxFileBytes }: { scope: Scope; maxFileBytes: 
             rows={chat ? 1 : 3}
             className={chat ? "max-h-44 min-h-11 flex-1" : "min-h-24"}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => edit(event.target.value)}
             maxLength={8000}
             autoComplete="off"
             spellCheck={false}

@@ -32,6 +32,17 @@ export const auth = betterAuth({
     },
   },
   session: { expiresIn: 14 * 86400, disableSessionRefresh: true, freshAge: 0 },
+  databaseHooks: {
+    session: {
+      create: {
+        async after(session, ctx) {
+          if (!ctx?.headers) return
+          const { getDevice } = await import("../devices/index.ts")
+          await getDevice(ctx.headers, session.userId, session.id)
+        },
+      },
+    },
+  },
   plugins: [
     passkey({
       rpID: origin.hostname,
@@ -49,11 +60,11 @@ export const auth = betterAuth({
 
 export async function getUser(
   headers: Headers,
-): Promise<{ id: string; name: string; lawyer: boolean } | null> {
+): Promise<{ id: string; name: string; lawyer: boolean; sessionId: string } | null> {
   const session = await auth.api.getSession({ headers })
   if (!session) return null
   const { id, name, lawyer } = session.user
-  return { id, name, lawyer }
+  return { id, name, lawyer, sessionId: session.session.id }
 }
 
 export async function getSessionId(headers: Headers): Promise<string | null> {

@@ -107,8 +107,8 @@ export function Today({ initial }: { initial: Summary }) {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-3xl">{t("home")}</h1>
         <span className="text-muted-foreground">
+          {f.dateTime(new Date(data.now), { weekday: "long", timeZone: zone })},{" "}
           {f.dateTime(new Date(data.now), {
-            weekday: "long",
             day: "numeric",
             month: "long",
             timeZone: zone,
@@ -164,6 +164,23 @@ export function Today({ initial }: { initial: Summary }) {
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[1.45fr_1fr]">
         <aside className="space-y-3 lg:col-start-2 lg:row-start-1">
+          {data.hearing && (
+            <Link
+              href={`/calendar?date=${day.format(new Date(data.hearing.at))}`}
+              className="block rounded-xl bg-primary p-4 text-primary-foreground wrap-anywhere hover:underline underline-offset-4"
+            >
+              <span className="block text-sm">{t("nextHearing")}</span>
+              <time className="block text-xl font-semibold" dateTime={data.hearing.at}>
+                {date(data.hearing.at)} ·{" "}
+                {f.dateTime(new Date(data.hearing.at), {
+                  timeZone: zone,
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+              № {data.hearing.number} · {data.hearing.court}
+            </Link>
+          )}
           {agenda(false)}
           <Link
             className="flex min-h-11 items-center gap-2 px-2 text-sm text-muted-foreground underline underline-offset-4"

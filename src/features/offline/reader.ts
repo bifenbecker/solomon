@@ -1,4 +1,4 @@
-import { clearOffline, invalidate, load, valid, type Pending } from "./storage"
+import { clearOffline, invalidate, load, valid, withDraft, type Pending } from "./storage"
 import { openVault } from "./vault"
 
 export { dateTime, translate } from "./locale"
@@ -41,17 +41,35 @@ export async function readSnapshot() {
     throw new Error("expired")
   }
   let current = data
-  let writing = false
+  let serial = Promise.resolve()
+  const edits = new Map<string, string>()
+  function write(work: () => Promise<void>) {
+    const task = serial.then(work)
+    serial = task.catch(() => {})
+    return task
+  }
   return {
     data,
+    async draft(caseId: string, clientId: string | undefined, text: string) {
+      if (document.hidden || !valid(current.checkedAt) || text.length > 8000) throw new Error("locked")
+      const key = JSON.stringify([caseId, clientId])
+      edits.set(key, text)
+      await write(async () => {
+        if (edits.get(key) !== text) return
+        edits.delete(key)
+        const next = withDraft(current, caseId, clientId, text)
+        if (next === current) return
+        await save(next, () => valid(current.checkedAt))
+        current = next
+      })
+    },
     async queue(caseId: string, clientId: string | undefined, text: string, active: () => boolean) {
       const card = current.cards.find((item) => item.id === caseId)
       const dialog = card?.dialogs?.find((item) => item.clientId === clientId)
-      if (!dialog || !text.trim() || text.length > 8000 || writing) throw new Error("invalid")
+      if (!dialog || !text.trim() || text.length > 8000) throw new Error("invalid")
       const unlocked = () => active() && valid(current.checkedAt)
-      if (!unlocked()) throw new Error("expired")
-      writing = true
-      try {
+      await write(async () => {
+        if (!unlocked()) throw new Error("expired")
         const pending: Pending = {
           id: crypto.randomUUID(),
           kind: "chat",
@@ -63,13 +81,11 @@ export async function readSnapshot() {
           fingerprints: dialog.fingerprints,
           deviceIds: [],
         }
-        const next = { ...current, queue: [...current.queue, pending] }
+        const next = { ...withDraft(current, caseId, clientId, ""), queue: [...current.queue, pending] }
         await save(next, unlocked)
         current = next
-        return next
-      } finally {
-        writing = false
-      }
+      })
+      return current
     },
   }
 }

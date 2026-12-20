@@ -42,6 +42,19 @@ export async function createInvite(actor: Actor, data: unknown) {
   })
 }
 
+export async function revokeInvite(actor: Actor, data: unknown) {
+  const { caseId, code } = codeInput.extend({ caseId: z.uuid() }).parse(data)
+  await transaction(async (q) => {
+    await lockCase(q, actor, caseId, "manage")
+    const [removed] = await q(
+      `DELETE FROM case_invites WHERE case_id=$1 AND digest=$2 AND issuer_id=$3
+       AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING case_id`,
+      [caseId, digest(code), actor.id],
+    )
+    if (!removed) throw new HttpError(404, "invalid_invite")
+  })
+}
+
 export async function previewInvite(code: unknown) {
   const [preview] = await query<Preview>(
     `SELECT u.name AS "leadName", i.role, c.number, to_json(i.expires_at) AS "expiresAt"

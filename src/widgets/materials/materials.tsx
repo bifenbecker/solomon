@@ -1,9 +1,10 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { LockKeyhole } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { invalidate } from "@/features/offline/storage"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import {
@@ -19,7 +20,7 @@ import {
 import { Composer } from "./composer"
 import { Feed } from "./feed"
 import { HistoryShare } from "./history"
-import { base, type Channels, type Mode } from "./model"
+import { accessLost, base, type Channels, type Mode } from "./model"
 
 type Props = { caseId: string; mode: Mode; initialClientId?: string }
 
@@ -37,10 +38,28 @@ function Panel({ caseId, mode, initialClientId }: Props) {
   const actor = useActor()
   const t = useTranslations("materials")
   const [dialog, setDialog] = useState(initialClientId ?? "")
+  const [drafts] = useState(() => new Map<string, string>())
+  const [denied, setDenied] = useState(false)
+  const onDenied = useCallback(
+    (error: unknown) => {
+      drafts.clear()
+      setDenied(true)
+      if (error instanceof Error && error.message === "revoked")
+        window.dispatchEvent(new CustomEvent("solomon:expired"))
+      else void invalidate(actor.deviceId)
+    },
+    [actor.deviceId, drafts],
+  )
   const channels = useQuery({
     queryKey: ["materials", caseId, actor.deviceId, "channels"],
-    queryFn: ({ signal }) =>
-      api<Channels>(`${base}/channels?${new URLSearchParams({ caseId })}`, { signal }),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api<Channels>(`${base}/channels?${new URLSearchParams({ caseId })}`, { signal })
+      } catch (error) {
+        if (!signal.aborted && accessLost(error)) onDenied(error)
+        throw error
+      }
+    },
     staleTime: 0,
     gcTime: 0,
   })
@@ -54,16 +73,35 @@ function Panel({ caseId, mode, initialClientId }: Props) {
     }),
     [caseId, mode, clientId],
   )
+  useEffect(() => {
+    const data = channels.data
+    if (!data) return
+    for (const id of drafts.keys()) {
+      if (client ? id !== actor.id : id && !data.clients.some((item) => item.id === id && item.active))
+        drafts.delete(id)
+    }
+  }, [channels.data, drafts, client, actor.id])
   if (channels.isPending) return <Skeleton className="h-64" />
-  if (channels.isError || (client && mode === "notes"))
-    return (
-      <Card role="alert" className="flex flex-wrap items-center justify-between gap-2">
-        {t("loadError")}
-        <Button variant="outline" onClick={() => void channels.refetch()}>
-          {t("retry")}
-        </Button>
-      </Card>
-    )
+  const warning = (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm text-destructive"
+    >
+      {t("loadError")}
+      <Button
+        variant="outline"
+        disabled={channels.isFetching}
+        onClick={async () => {
+          const result = await channels.refetch()
+          if (result.isSuccess) setDenied(false)
+        }}
+      >
+        {t("retry")}
+      </Button>
+    </div>
+  )
+  if (!channels.data || denied || accessLost(channels.error) || (client && mode === "notes"))
+    return <Card>{warning}</Card>
   const { clients, maxFileBytes } = channels.data
   const selected = clients.find((entry) => entry.id === clientId)
   const unavailable = !client && !!clientId && !selected
@@ -71,10 +109,11 @@ function Panel({ caseId, mode, initialClientId }: Props) {
     selected?.active === false ? (
       <p className="p-4 text-sm text-muted-foreground">{t("readOnly")}</p>
     ) : (
-      <Composer scope={scope} maxFileBytes={maxFileBytes} />
+      <Composer scope={scope} maxFileBytes={maxFileBytes} drafts={drafts} onDenied={onDenied} />
     )
   return (
     <Card className="overflow-hidden p-0">
+      {channels.isError && warning}
       {channels.data.role === "lead" && <HistoryShare caseId={caseId} />}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">
         <p className="flex items-center gap-2 text-sm font-medium text-primary">
@@ -113,7 +152,7 @@ function Panel({ caseId, mode, initialClientId }: Props) {
       ) : (
         <div key={clientId} className="divide-y">
           {mode !== "chat" && composer}
-          <Feed scope={scope} />
+          <Feed scope={scope} onDenied={onDenied} />
           {mode === "chat" && composer}
         </div>
       )}

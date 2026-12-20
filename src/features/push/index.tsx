@@ -29,7 +29,10 @@ async function status() {
     api<Settings>(path),
     supported ? navigator.serviceWorker.getRegistration() : undefined,
   ])
-  const subscription = await registration?.pushManager.getSubscription()
+  const subscription =
+    registration && Notification.permission === "granted"
+      ? await registration.pushManager.getSubscription()
+      : null
   const active = subscription && settings.endpoint === subscription.endpoint
   const denied = supported && Notification.permission === "denied"
   return { ...settings, registration, subscription, install, supported, active, denied }
@@ -76,9 +79,13 @@ export function PushSettings() {
   if (push.isPending) return <Skeleton className="h-36" />
   if (!state || push.isError)
     return (
-      <Button variant="outline" onClick={() => push.refetch()}>
-        {t("retryPush")}
-      </Button>
+      <Card className="space-y-3">
+        <h2>{t("push")}</h2>
+        <p role="alert">{t("loadError")}</p>
+        <Button variant="outline" onClick={() => push.refetch()}>
+          {t("retryPush")}
+        </Button>
+      </Card>
     )
   const problem = state.install
     ? "ios"

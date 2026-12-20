@@ -1,5 +1,5 @@
 import { createMessage, decrypt, encrypt, readMessage, sign, verify } from "openpgp"
-import { z } from "zod"
+import { z } from "../validation"
 import { api, post } from "../api"
 import { checkedKey, profile, type Recipient } from "./profile"
 import { unlockVault } from "./vault"

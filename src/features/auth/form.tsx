@@ -1,55 +1,43 @@
 "use client"
 
-import { zodResolver } from "@hookform/resolvers/zod"
 import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
-import { Controller, useForm } from "react-hook-form"
-import PhoneInput, { isPossiblePhoneNumber, type Value } from "react-phone-number-input/input"
-import { z } from "zod"
+import { useForm } from "react-hook-form"
 import { post } from "@/shared/api"
+import { writeSession } from "@/shared/session"
 import { Button } from "@/shared/ui/button"
 import { Field, FieldError, Input, Label } from "@/shared/ui/field"
 import { authenticate } from "./passkey"
 import { PasswordInput } from "./password"
 
+type Fields = {
+  firstName: string
+  lastName: string
+  phone: string
+  password: string
+  consent: boolean
+}
+
+const trim = (value: string) => value.trim()
+
 export function AuthForm({ registering, invited }: { registering: boolean; invited: boolean }) {
   const t = useTranslations("auth")
   const [keyBusy, setKeyBusy] = useState(false)
   const [error, setError] = useState("")
-  const name = z
-    .string()
-    .trim()
-    .min(1, t("required"))
-    .max(64, t("required"))
-    .regex(/^[^\p{C}]+$/u, t("required"))
-  const schema = z.object({
-    firstName: registering ? name : name.optional(),
-    lastName: registering ? name : name.optional(),
-    consent: z.boolean().refine((value) => !registering || value, t("requireConsent")),
-    phone: z.string().refine((value) => !!value && isPossiblePhoneNumber(value), t("badPhone")),
-    password: z
-      .string()
-      .min(registering ? 12 : 1, t(registering ? "passwordHint" : "required"))
-      .max(128, t("passwordHint")),
-  })
   const {
     register,
     handleSubmit,
-    control,
     setError: setFieldError,
     formState: { errors, isSubmitting },
-  } = useForm({
-    resolver: zodResolver(schema),
-    defaultValues: { phone: "", password: "", consent: false },
-  })
+  } = useForm<Fields>()
   const busy = keyBusy || isSubmitting
   const submit = handleSubmit(async (values) => {
     setError("")
     try {
       if (registering) {
         await post("/api/auth/register", { ...values, invited })
-        sessionStorage.setItem("solomon-new-account", "1")
+        writeSession("solomon-new-account", "1")
       } else await post("/api/auth/login", { phone: values.phone, password: values.password })
       window.location.assign("/")
     } catch (reason) {
@@ -118,7 +106,12 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
                   maxLength={64}
                   aria-invalid={!!errors[field]}
                   aria-describedby={`${field}-error`}
-                  {...register(field)}
+                  {...register(field, {
+                    setValueAs: trim,
+                    required: t("required"),
+                    pattern: { value: /^[^\p{C}]+$/u, message: t("required") },
+                    maxLength: { value: 64, message: t("required") },
+                  })}
                 />
                 <FieldError id={`${field}-error`}>{errors[field]?.message}</FieldError>
               </Field>
@@ -127,25 +120,20 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         )}
         <Field>
           <Label htmlFor="phone">{t("phone")}</Label>
-          <Controller
-            name="phone"
-            control={control}
-            render={({ field }) => (
-              <PhoneInput
-                {...field}
-                required
-                id="phone"
-                autoComplete={registering ? "tel" : "username"}
-                inputMode="tel"
-                inputComponent={Input}
-                defaultCountry="UA"
-                placeholder="+380 67 123 45 67"
-                aria-invalid={!!errors.phone}
-                aria-describedby="phone-error"
-                value={(field.value || undefined) as Value | undefined}
-                onChange={(value) => field.onChange(value ?? "")}
-              />
-            )}
+          <Input
+            {...register("phone", {
+              setValueAs: trim,
+              required: t("badPhone"),
+              pattern: { value: /^\+?[\d ()-]+$/, message: t("badPhone") },
+              maxLength: { value: 40, message: t("badPhone") },
+            })}
+            required
+            id="phone"
+            type="tel"
+            autoComplete={registering ? "tel" : "username"}
+            placeholder="+380 67 123 45 67"
+            aria-invalid={!!errors.phone}
+            aria-describedby="phone-error"
           />
           <FieldError id="phone-error">{errors.phone?.message}</FieldError>
         </Field>
@@ -157,7 +145,11 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             placeholder={registering ? t("passwordHint") : undefined}
             aria-invalid={!!errors.password}
             aria-describedby="password-error"
-            {...register("password")}
+            {...register("password", {
+              required: t(registering ? "passwordHint" : "required"),
+              minLength: { value: registering ? 12 : 1, message: t("passwordHint") },
+              maxLength: { value: 128, message: t("passwordHint") },
+            })}
           />
           <FieldError id="password-error">{errors.password?.message}</FieldError>
         </Field>
@@ -170,7 +162,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
                 className="size-5 shrink-0 accent-primary"
                 aria-invalid={!!errors.consent}
                 aria-describedby="consent-error"
-                {...register("consent")}
+                {...register("consent", { required: t("requireConsent") })}
               />
               {t("consent")}
             </label>

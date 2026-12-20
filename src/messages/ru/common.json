@@ -36,6 +36,7 @@
   "lawyer": "Адвокат",
   "client": "Клиент",
   "hearing": "Заседание",
+  "nextHearing": "Ближайшее заседание",
   "personal": "Личное событие",
   "deadline": "Срок",
   "status": "Данные ДСА от {date}",

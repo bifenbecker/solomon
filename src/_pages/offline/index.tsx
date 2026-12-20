@@ -24,31 +24,39 @@ function Composer({
   card,
   locale,
   enqueue,
+  draft,
 }: {
   card: Reader["data"]["cards"][number]
   locale: string
   enqueue: Enqueue
+  draft: Reader["draft"]
 }) {
   const t = translate(locale)
-  const [text, setText] = useState("")
-  const [clientId, setClientId] = useState(card.dialogs?.[0]?.clientId ?? "")
+  const [texts, setTexts] = useState(
+    () => new Map(card.dialogs?.map((dialog) => [dialog.clientId, dialog.draft ?? ""])),
+  )
+  const [selected, setSelected] = useState(card.dialogs?.length === 1 ? 0 : -1)
   const [status, setStatus] = useState<"working" | "queued" | "notSaved">()
   const busy = status === "working"
   if (!card.dialogs?.length) return null
+  const dialog = card.dialogs[selected]
+  const clientId = dialog?.clientId
+  const text = dialog ? (texts.get(clientId) ?? "") : ""
+  const messages = card.messages.filter((item) => dialog && item.clientId === (clientId ?? null))
   return (
     <details>
       <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">
-        {t("message")}
+        {t("messages")}
       </summary>
       <form
         className="space-y-3 pb-3"
         onSubmit={async (event) => {
           event.preventDefault()
-          if (busy || !text.trim()) return
+          if (busy || !dialog || !text.trim()) return
           setStatus("working")
           try {
-            await enqueue(card.id, clientId || undefined, text)
-            setText("")
+            await enqueue(card.id, clientId, text)
+            setTexts((previous) => new Map(previous).set(clientId, ""))
             setStatus("queued")
           } catch {
             setStatus("notSaved")
@@ -59,24 +67,46 @@ function Composer({
           {t("dialog")}
           <select
             className="mt-1 min-h-11 w-full rounded-lg border bg-background px-2"
-            value={clientId}
+            value={selected}
             disabled={busy || card.dialogs.length === 1}
             onChange={(event) => {
-              setClientId(event.target.value)
+              setSelected(Number(event.target.value))
               setStatus(undefined)
             }}
           >
-            {card.dialogs.map((dialog) => (
-              <option key={dialog.clientId ?? ""} value={dialog.clientId ?? ""}>
+            {card.dialogs.length > 1 && (
+              <option value={-1} disabled>
+                {t("choose")}
+              </option>
+            )}
+            {card.dialogs.map((dialog, index) => (
+              <option key={dialog.clientId ?? ""} value={index}>
                 {card.role === "client"
                   ? t("lawyers")
                   : dialog.clientId
                     ? t("shared", { name: dialog.name ?? "" })
                     : t("internal")}
+                {texts.get(dialog.clientId) && ` · ${t("draft")}`}
               </option>
             ))}
           </select>
         </label>
+        {(card.legacyMessages || card.messages.some((item) => item.clientId === undefined)) && (
+          <p className="text-sm text-muted-foreground">{t("legacyMessages")}</p>
+        )}
+        {!!messages.length && (
+          <ol className="space-y-2">
+            {messages.map((item, index) => (
+              <li key={`${item.at}-${index}`} className="rounded-lg bg-muted p-3">
+                <p className="font-medium">{item.author}</p>
+                <time className="text-xs text-muted-foreground" dateTime={item.at}>
+                  {dateTime(locale, item.at)}
+                </time>
+                <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
+              </li>
+            ))}
+          </ol>
+        )}
         <Textarea
           aria-label={t("message")}
           placeholder={t("message")}
@@ -84,10 +114,14 @@ function Composer({
           value={text}
           autoComplete="off"
           spellCheck={false}
-          disabled={busy}
+          disabled={busy || !dialog}
           onChange={(event) => {
-            setText(event.target.value)
+            const value = event.target.value
+            setTexts((previous) => new Map(previous).set(clientId, value))
             setStatus(undefined)
+            void draft(card.id, clientId, value).catch(() =>
+              setStatus((current) => current ?? "notSaved"),
+            )
           }}
         />
         <p className="text-muted-foreground">{t("signing")}</p>
@@ -100,7 +134,8 @@ function Composer({
   )
 }
 
-function Content({ data, locale, enqueue }: { data: Reader["data"]; locale: string; enqueue: Enqueue }) {
+function Content({ reader, locale, enqueue }: { reader: Reader; locale: string; enqueue: Enqueue }) {
+  const { data, draft } = reader
   const t = translate(locale)
   return (
     <>
@@ -156,25 +191,7 @@ function Content({ data, locale, enqueue }: { data: Reader["data"]; locale: stri
                     {t("deadline")}: {dateTime(locale, card.nextDeadline)}
                   </p>
                 )}
-                {!!card.messages.length && (
-                  <details>
-                    <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">
-                      {t("messages")}
-                    </summary>
-                    <ol className="space-y-2">
-                      {card.messages.map((item, index) => (
-                        <li key={`${item.at}-${index}`} className="rounded-lg bg-muted p-3">
-                          <p className="font-medium">{item.author}</p>
-                          <time className="text-xs text-muted-foreground" dateTime={item.at}>
-                            {dateTime(locale, item.at)}
-                          </time>
-                          <p className="mt-1 whitespace-pre-wrap">{item.text}</p>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
-                <Composer card={card} locale={locale} enqueue={enqueue} />
+                <Composer card={card} locale={locale} enqueue={enqueue} draft={draft} />
               </li>
             ))}
           </ul>
@@ -288,8 +305,8 @@ export function OfflinePage() {
         <WifiOff aria-hidden="true" className="size-5" />
         {t("title")}
       </h1>
-      {data ? (
-        <Content data={data} locale={locale} enqueue={enqueue} />
+      {reader ? (
+        <Content reader={reader} locale={locale} enqueue={enqueue} />
       ) : (
         <Card className="max-w-xl space-y-4">
           <output className="block">{t(status)}</output>

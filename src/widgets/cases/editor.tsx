@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { z } from "zod"
+import { z } from "@/shared/validation"
 import { LockKeyhole, Save } from "lucide-react"
 import { toast } from "sonner"
 import { Button, Card, Field, FieldDescription, FieldError, Input, Label, Textarea } from "@/shared/ui"
@@ -66,14 +66,9 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
   })
   const submit = handleSubmit(async (values) => {
     const fields = keys.filter((key) => values[key] !== (defaults?.[key] ?? "").trim())
-    const manual = new Set(item?.manualFields)
-    for (const key of fields) {
-      if (values[key]) manual.add(key)
-      else manual.delete(key)
-    }
     const payload: Partial<CaseItem> = {
       ...Object.fromEntries((item ? fields : keys).map((key) => [key, values[key]])),
-      ...(fields.length && { manualFields: [...manual] }),
+      ...(!item && { manualFields: fields }),
       ...(!item || values.tags !== item.tags.join(", ") ? { tags: splitTags(values.tags) } : {}),
       ...(!item || values.tracking !== item.tracking ? { tracking: values.tracking } : {}),
     }
@@ -100,9 +95,10 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
       })
       return
     }
-    if (values.tracking && !item?.tracking) {
+    const changedMatch = fields.includes("court") || fields.includes("proceeding")
+    if (values.tracking && (!item?.tracking || changedMatch)) {
       try {
-        const result = await syncCase(id, preview)
+        const result = await syncCase(id, changedMatch ? undefined : preview)
         if (result.ambiguous) toast.warning(t("ambiguous"))
       } catch {
         toast.warning(t("syncLater"))

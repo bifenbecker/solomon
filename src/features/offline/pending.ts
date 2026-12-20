@@ -1,4 +1,4 @@
-import { z } from "zod"
+import { z } from "@/shared/validation"
 import type { Pending } from "./storage"
 import { sameDevices, type QueueEvent } from "./sync"
 

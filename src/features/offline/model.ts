@@ -1,6 +1,15 @@
 import { useSyncExternalStore } from "react"
 import type { Actor } from "@/shared/session"
-import { clearOffline, invalidate, load, ttl, valid, type Snapshot, type Excerpt } from "./storage"
+import {
+  clearOffline,
+  invalidate,
+  load,
+  ttl,
+  valid,
+  withDraft,
+  type Snapshot,
+  type Excerpt,
+} from "./storage"
 import { checkActor, replay, snapshot, type Approval, type QueueEvent } from "./sync"
 
 type State = {
@@ -12,6 +21,7 @@ type State = {
 type Session = {
   parsePending: typeof import("./pending").parsePending
   data: Snapshot
+  edits: Map<string, { text?: string }>
   save: (snapshot: Snapshot, active: () => boolean) => Promise<void>
   suspend: (active: () => boolean) => Promise<void>
   refreshPending?: boolean
@@ -120,7 +130,7 @@ export async function unlock(actor: Actor) {
     if (!navigator.onLine && (!old || row?.stale || !valid(old.checkedAt))) throw new Error("expired")
     const data = navigator.onLine || !old ? await snapshot(actor, old, row?.stale) : old
     if (task !== generation) return
-    session = { data, save: vault.save, suspend: vault.suspend, parsePending }
+    session = { data, edits: new Map(), save: vault.save, suspend: vault.suspend, parsePending }
     await save(session, data)
     if (task !== generation) return
     update({ status: "ready", busy: false })
@@ -206,6 +216,48 @@ export function unlocked() {
   return !!session && active(session)
 }
 
+export function useDraft(actor: Actor, caseId: string, clientId?: string) {
+  const key = JSON.stringify([caseId, clientId])
+  function current() {
+    if (
+      !session ||
+      !active(session) ||
+      session.data.userId !== actor.id ||
+      session.data.deviceId !== actor.deviceId
+    )
+      return
+    const card = session.data.cards.find((item) => item.id === caseId)
+    const dialog = card?.dialogs?.find((item) => item.clientId === clientId)
+    if (dialog) return { vault: session, dialog }
+  }
+  function read() {
+    const target = current()
+    return target?.vault.edits.get(key)?.text ?? target?.dialog.draft
+  }
+  const draft = useSyncExternalStore(subscribe, read, () => undefined)
+  function trackDraft() {
+    const vault = current()?.vault
+    const edit = vault?.edits.get(key)
+    return () => vault === current()?.vault && vault?.edits.get(key) === edit
+  }
+  async function persist(text: string) {
+    const vault = current()?.vault
+    if (!vault || text.length > 8000) return
+    const edit: { text?: string } = { text }
+    vault.edits.set(key, edit)
+    await enqueue(async (current) => {
+      if (current.edits.get(key) !== edit) return
+      try {
+        const next = withDraft(current.data, caseId, clientId, text)
+        if (next !== current.data) await save(current, next)
+      } finally {
+        delete edit.text
+      }
+    })
+  }
+  return { draft, persist, trackDraft }
+}
+
 export function queue(detail: QueueEvent) {
   return enqueue(async (current) => {
     const pending = current.parsePending(detail)
@@ -214,21 +266,37 @@ export function queue(detail: QueueEvent) {
     pending.joinedAt = card?.joinedAt
     pending.updatedAt = card?.updatedAt
     if (current.data.queue.some((item) => item.id === pending.id)) return
-    await save(current, { ...current.data, queue: [...current.data.queue, pending] })
+    await save(current, {
+      ...current.data,
+      queue: [...current.data.queue, pending],
+    })
   })
 }
 
-export function messages({ caseId, items }: { caseId: string; items: Excerpt[] }) {
+export function messages({
+  caseId,
+  clientId,
+  items,
+}: {
+  caseId: string
+  clientId: string | null
+  items: Omit<Excerpt, "clientId">[]
+}) {
   return enqueue(async (current) => {
     const card = current.data.cards.find((item) => item.id === caseId)
-    if (!card) return
-    const messages = items
+    if (!card?.dialogs?.some((dialog) => (dialog.clientId ?? null) === clientId)) return
+    const recent = items
       .filter((item) => !card.joinedAt || Date.parse(item.at) >= Date.parse(card.joinedAt))
-      .map(({ text, author, at }) => ({ text, author, at }))
+      .map(({ text, author, at }) => ({ clientId, text, author, at }))
+    const messages = card.messages
+      .filter((item) => item.clientId !== undefined && item.clientId !== clientId)
+      .concat(recent)
       .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
       .slice(-20)
     if (JSON.stringify(card.messages) === JSON.stringify(messages)) return
-    const cards = current.data.cards.map((item) => (item === card ? { ...card, messages } : item))
+    const cards = current.data.cards.map((item) =>
+      item === card ? { ...card, messages, legacyMessages: false } : item,
+    )
     await save(current, { ...current.data, cards })
   })
 }

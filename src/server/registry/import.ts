@@ -42,7 +42,9 @@ const publishDecisions = `
     WHERE EXISTS (SELECT FROM incoming_documents i WHERE i.document=w.document)
   ), latest AS (
     SELECT DISTINCT ON (document) * FROM versions
-    ORDER BY document,(withdrawn AND published='') DESC,published DESC,withdrawn DESC,decided_on DESC
+    ORDER BY document,(withdrawn AND NOT pg_input_is_valid(published,'timestamptz')) DESC,
+      CASE WHEN pg_input_is_valid(published,'timestamptz') THEN published::timestamptz END DESC NULLS LAST,
+      withdrawn DESC,decided_on DESC
   ), resolved AS (
     SELECT case_id,document,decided_on,published,withdrawn
     FROM latest CROSS JOIN LATERAL unnest(targets) AS ids(case_id)

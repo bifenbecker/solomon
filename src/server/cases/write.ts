@@ -88,6 +88,14 @@ export async function updateCase(actor: Actor, id: string, data: unknown) {
   return transaction(async (q) => {
     await lockCase(q, actor, id, action ? "manage" : "edit", action === "restore")
     if (changes.parties) await checkParties(q, id, changes.parties)
+    if (changes.court !== undefined || changes.proceeding !== undefined) {
+      await q(
+        `UPDATE registry_tracking t SET chosen_court=NULL,chosen_proceeding=NULL
+         FROM cases c WHERE t.case_id=$1 AND c.id=t.case_id
+           AND (c.court<>coalesce($2,c.court) OR c.proceeding<>coalesce($3,c.proceeding))`,
+        [id, changes.court ?? null, changes.proceeding ?? null],
+      )
+    }
     const values: unknown[] = [id]
     const assignments = ["updated_at=clock_timestamp()"]
     const bind = (value: unknown) => `$${values.push(value)}`

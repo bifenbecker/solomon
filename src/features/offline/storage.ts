@@ -1,8 +1,8 @@
 import { openDB, type DBSchema } from "idb"
 import type { CaseItem } from "@/entities/case"
 
-export type Excerpt = { text: string; author: string; at: string }
-export type Dialog = { clientId?: string; name?: string; fingerprints: string[] }
+export type Excerpt = { clientId: string | null; text: string; author: string; at: string }
+export type Dialog = { clientId?: string; name?: string; fingerprints: string[]; draft?: string }
 export type Card = Pick<
   CaseItem,
   "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"
@@ -10,6 +10,7 @@ export type Card = Pick<
   joinedAt?: string
   updatedAt?: string
   messages: Excerpt[]
+  legacyMessages?: boolean
   dialogs?: Dialog[]
 }
 export type Appointment = {
@@ -40,6 +41,16 @@ export type Snapshot = {
   cards: Card[]
   events: Appointment[]
   queue: Pending[]
+}
+
+export function withDraft(data: Snapshot, caseId: string, clientId: string | undefined, text: string) {
+  const card = data.cards.find((item) => item.id === caseId)
+  const dialog = card?.dialogs?.find((item) => item.clientId === clientId)
+  if (!card || !dialog || (dialog.draft ?? "") === text) return data
+  const dialogs = card.dialogs?.map((item) =>
+    item === dialog ? { ...item, draft: text || undefined } : item,
+  )
+  return { ...data, cards: data.cards.map((item) => (item === card ? { ...card, dialogs } : item)) }
 }
 
 export type Envelope = {

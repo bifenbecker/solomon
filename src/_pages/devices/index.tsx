@@ -7,7 +7,7 @@ import { ArrowRight, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } f
 import { useLocale, useTranslations } from "next-intl"
 import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
-import { z } from "zod"
+import { z } from "@/shared/validation"
 import { confirmDeviceChange } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
 import { api, post } from "@/shared/api"

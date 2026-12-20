@@ -7,7 +7,7 @@ import {
   readPrivateKey,
   type PrivateKey,
 } from "openpgp"
-import { z } from "zod"
+import { z } from "../validation"
 import { post } from "../api"
 import { checkedKey, profile, proof, type Enrollment } from "./profile"
 import { historyKeys, protect, saveVault, unlockVault, unprotect } from "./vault"

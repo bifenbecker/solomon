@@ -12,12 +12,16 @@ export async function checkActor(actor: Actor) {
   }
 }
 
+function sameAccess(a: CaseItem["role"], b: CaseItem["role"]) {
+  return (a === "client") === (b === "client")
+}
+
 async function dialogs(actor: Actor, caseId: string, role: CaseItem["role"]): Promise<Dialog[]> {
   const { items } = await api<{ items: Member[] }>(`/api/cases/${caseId}/members`)
   const members = items.filter((item) => item.status === "active")
   const lawyers = members.filter((item) => item.role !== "client")
   if (
-    !members.some((item) => item.userId === actor.id && item.role === role) ||
+    !members.some((item) => item.userId === actor.id && sameAccess(item.role, role)) ||
     !lawyers.length ||
     lawyers.some((item) => !item.fingerprints.length)
   )
@@ -52,17 +56,39 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
     api<{ items: Appointment[] }>(`/api/calendar?${range}`),
     checkActor(actor),
   ])
-  const cards = cases.items
+  const pinned = previous?.cards.filter((card) => card.dialogs?.some((dialog) => dialog.draft)) ?? []
+  const retained = await Promise.all(
+    pinned.map(async (card) => {
+      try {
+        const item =
+          cases.items.find((item) => item.id === card.id) ??
+          (await api<CaseItem>(`/api/cases/${card.id}`))
+        return !item.archivedAt && card.joinedAt === item.joinedAt && sameAccess(card.role, item.role)
+          ? item
+          : null
+      } catch (error) {
+        if (error instanceof Error && ["not_found", "forbidden"].includes(error.message)) return null
+        throw error
+      }
+    }),
+  )
+  const selected = retained.filter((item) => item !== null)
+  const cards = [...selected, ...cases.items.filter((item) => !selected.includes(item))]
     .slice(0, 10)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map(async ({ id, number, court, stage, role, joinedAt, updatedAt, nextHearing, nextDeadline }) => {
       const old = previous?.cards.find(
         (card) =>
           card.id === id &&
-          card.role === role &&
+          sameAccess(card.role, role) &&
           (joinedAt
             ? card.joinedAt === joinedAt
             : !stale && !!updatedAt && card.updatedAt === updatedAt),
       )
+      const available = await dialogs(actor, id, role)
+      for (const dialog of available) {
+        dialog.draft = old?.dialogs?.find((item) => item.clientId === dialog.clientId)?.draft
+      }
       return {
         id,
         number,
@@ -73,8 +99,13 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
         updatedAt,
         nextHearing,
         nextDeadline,
-        messages: old?.messages ?? [],
-        dialogs: await dialogs(actor, id, role),
+        legacyMessages:
+          old?.legacyMessages || old?.messages.some((message) => message.clientId === undefined),
+        messages:
+          old?.messages.filter((message) =>
+            available.some((dialog) => (dialog.clientId ?? null) === message.clientId),
+          ) ?? [],
+        dialogs: available,
       }
     })
   const events = calendar.items.map(async ({ id, kind, caseNumber, startsAt, court, room, title }) => {
