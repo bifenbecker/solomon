@@ -1,0 +1,13 @@
+@media screen {
+  [data-workspace]:has([data-case-list]) {
+    height: var(--workspace-height, 100dvh);
+  }
+
+  [data-workspace-scroll]:has(> #main > [data-case-list]),
+  #main:has(> [data-case-list]) {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+}

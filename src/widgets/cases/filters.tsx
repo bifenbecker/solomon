@@ -104,10 +104,10 @@ export function CaseFilters({
       <SheetTrigger
         render={<Button variant={count ? "secondary" : "outline"} />}
         aria-label={`${t("filters")}: ${count}`}
-        className="max-sm:px-3"
+        className="@max-xl:px-3"
       >
         <SlidersHorizontal />
-        <span className="hidden sm:inline">{t("filters")}</span>
+        <span className="hidden @xl:inline">{t("filters")}</span>
         {count > 0 && (
           <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{count}</span>
         )}

@@ -83,7 +83,7 @@ export function CaseMembers({ item }: { item: CaseItem }) {
         className="flex flex-wrap items-start justify-between gap-3 py-4 last:pb-0"
       >
         <div className="flex min-w-0 flex-1 basis-52 items-start gap-3">
-          <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-primary sm:flex">
+          <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-primary @xl:flex">
             <UserRound className="size-5" />
           </span>
           <div className="min-w-0 flex-1">

@@ -20,7 +20,7 @@ export function LanguageSelector() {
       aria-label={t("language")}
       aria-busy={pending}
       disabled={pending}
-      className="inline-flex shrink-0 rounded-full bg-secondary p-1 inset-ring inset-ring-primary/10"
+      className="inline-flex max-w-full min-w-0 rounded-full bg-secondary p-1 inset-ring inset-ring-primary/10"
     >
       {languages.map(({ locale, label, name }) => (
         <Button
@@ -31,7 +31,7 @@ export function LanguageSelector() {
           title={name}
           aria-label={`${label} — ${name}`}
           aria-pressed={current === locale}
-          className="min-w-11 rounded-full px-3 hover:bg-primary/10 aria-pressed:bg-primary aria-pressed:font-bold aria-pressed:text-primary-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-primary"
+          className="min-w-0 flex-1 rounded-full px-3 hover:bg-primary/10 aria-pressed:bg-primary aria-pressed:font-bold aria-pressed:text-primary-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-primary"
           onClick={() => {
             if (current === locale) return
             startTransition(async () => {

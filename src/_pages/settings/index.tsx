@@ -64,7 +64,7 @@ export function Settings() {
           <p className="text-sm text-muted-foreground">{t(actor.lawyer ? "lawyer" : "client")}</p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-y py-2">
-          <span className="flex items-center gap-2 font-medium">
+          <span className="flex min-w-0 items-center gap-2 font-medium">
             <Languages className="size-5 text-primary" aria-hidden="true" />
             {t("language")}
           </span>

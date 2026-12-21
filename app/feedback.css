@@ -4,9 +4,9 @@
 
 .app-toast[data-sonner-toast] {
   display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   column-gap: 0.75rem;
-  padding: 1rem 3rem 1rem 1rem;
+  padding: 1rem 3rem 1rem min(4vw, 1rem);
   width: 100%;
   background: var(--card);
   border-radius: 1.0625rem;
@@ -41,7 +41,7 @@
   outline-offset: 3px;
 }
 
-@media (width <= 600px) {
+@media (width <= 37.5rem) {
   .app-toasts[data-sonner-toaster] .app-toast {
     width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
   }

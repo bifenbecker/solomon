@@ -156,7 +156,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     }
   }
   return (
-    <div className="mt-6">
+    <div className="@container mt-6 wrap-anywhere">
       <AppToaster />
       {!registering && (
         <>
@@ -194,7 +194,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         aria-busy={busy}
       >
         {registering && (
-          <div className="grid gap-4 min-[420px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 @xs:grid-cols-2">
             {(["firstName", "lastName"] as const).map((field) => (
               <Field key={field}>
                 <Label htmlFor={field}>{t(field)}</Label>
@@ -304,7 +304,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         </Field>
         {registering ? (
           <Field>
-            <fieldset disabled={busy} className="space-y-2 pb-3">
+            <fieldset disabled={busy} className="min-w-0 space-y-2 pb-3">
               <legend className="mb-2 font-semibold text-primary">{t("mode")}</legend>
               {(["backup", "strict"] as const).map((mode) => (
                 <label

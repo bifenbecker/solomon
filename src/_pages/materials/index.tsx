@@ -199,7 +199,7 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
       <div
         className={cn(
           chat && "grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden",
-          chat && items.length > 0 && "md:grid-cols-[minmax(14rem,28%)_minmax(0,1fr)] md:gap-4",
+          chat && items.length > 0 && "md:grid-cols-[clamp(28%,14rem,40%)_minmax(0,1fr)] md:gap-4",
         )}
       >
         {chat && items.length > 0 && (

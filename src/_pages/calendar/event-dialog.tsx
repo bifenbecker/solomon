@@ -293,7 +293,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
             {format(start, "dd.MM.yyyy HH:mm")} · {t("zone")}
           </time>
         ) : (
-          <form id="calendar-event" className="space-y-4" onSubmit={submit}>
+          <form id="calendar-event" className="@container space-y-4 wrap-anywhere" onSubmit={submit}>
             <Field>
               <Label htmlFor="kind">{t("kind")}</Label>
               <SelectField
@@ -349,7 +349,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
               </div>
             )}
             {kind === "hearing" && (
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
+              <div className="grid grid-cols-1 gap-3 @sm:grid-cols-[5fr_2fr]">
                 <Field>
                   <Label htmlFor="court">{t("court")}</Label>
                   <Input id="court" maxLength={500} {...register("court")} />
@@ -360,7 +360,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
                 </Field>
               </div>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
               <Field>
                 <Label htmlFor="date">{t("date")}</Label>
                 <Input
@@ -405,7 +405,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
                 </SelectField>
               </Field>
             )}
-            <fieldset>
+            <fieldset className="min-w-0">
               <legend className="text-sm font-medium text-primary">{t("reminders")}</legend>
               <div className="flex flex-wrap gap-x-4">
                 {[1440, 60, 15].map((value) => (

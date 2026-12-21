@@ -156,7 +156,7 @@ function Verification({
   const checkId = `${action}:${code}`
   const changed = pair && (pair.userId !== userId || pair.requestUpdatedAt !== requestUpdatedAt)
   return (
-    <DialogContent>
+    <DialogContent className="@container wrap-anywhere">
       <DialogHeader>
         <DialogTitle>
           {t("verification.title")} · № {number}
@@ -174,7 +174,7 @@ function Verification({
           {code ? (
             <code
               dir="ltr"
-              className="rounded-xl bg-muted p-3 text-center text-lg leading-relaxed font-semibold whitespace-pre text-primary tabular-nums select-all sm:text-2xl"
+              className="rounded-xl bg-muted p-3 text-center text-lg leading-relaxed font-semibold whitespace-pre-wrap text-primary tabular-nums select-all @xs:text-2xl"
             >
               {code}
             </code>

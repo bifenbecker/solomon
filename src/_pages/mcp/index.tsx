@@ -180,7 +180,7 @@ export function McpPage({ origin }: { origin: string }) {
   const expires = (value: string) => t("expires", { date: date(value) })
 
   return (
-    <div className="space-y-5">
+    <div className="@container space-y-5">
       <header className="space-y-2">
         <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
         <p className="max-w-3xl text-muted-foreground">{t("intro")}</p>
@@ -189,7 +189,7 @@ export function McpPage({ origin }: { origin: string }) {
           {t("privacy")}
         </p>
       </header>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]">
+      <div className="grid grid-cols-1 items-start gap-5 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="min-w-0 space-y-4">
           <GrantForm key={actor.id} />
           <Setup origin={origin} />

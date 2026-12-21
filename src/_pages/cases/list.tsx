@@ -30,6 +30,7 @@ import {
   resetFilters,
   type Filters,
 } from "@/widgets/cases"
+import "./list.css"
 
 type Scope = "active" | "archive" | "trash"
 type View = {
@@ -184,11 +185,11 @@ export function CaseList({
   const { filters, scope, filtered, searching, isFetching, term } = online ?? {}
   const placeholder = t(online && actor.lawyer ? "search" : "clientSearch")
   return (
-    <section className="min-w-0 space-y-4">
+    <section data-case-list className="@container flex min-w-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
         {online && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <a
               aria-label={t("code")}
               title={t("code")}
@@ -198,7 +199,7 @@ export function CaseList({
               <MailPlus />
             </a>
             {actor.lawyer && (
-              <Link href="/cases/new" className={buttonVariants({ className: "max-sm:px-3" })}>
+              <Link href="/cases/new" className={buttonVariants({ className: "@max-xl:px-3" })}>
                 <Plus />
                 {t("add")}
               </Link>
@@ -209,8 +210,8 @@ export function CaseList({
       {online && <Invitations />}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 basis-full sm:basis-40">
-            <Search className="pointer-events-none absolute top-3 left-3 size-5 text-muted-foreground" />
+          <div className="relative min-w-0 flex-1 basis-full @xl:basis-0">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
               value={text}
@@ -225,7 +226,7 @@ export function CaseList({
               <Button
                 variant="ghost"
                 size="icon"
-                className="absolute top-0 right-0"
+                className="absolute top-1/2 right-0 -translate-y-1/2"
                 aria-label={t("clear")}
                 onClick={() => update({ text: "" })}
               >
@@ -244,7 +245,7 @@ export function CaseList({
           >
             <SelectTrigger
               aria-label={t("sort")}
-              className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
+              className="w-auto min-w-0 flex-1 text-sm font-medium text-primary @xl:max-w-1/3 @xl:flex-initial"
             >
               <ArrowDownUp className="size-4 shrink-0" />
               <SelectValue />

@@ -53,7 +53,7 @@ function current(path: string, key: Destination) {
 }
 
 const tabStyle =
-  "flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors focus-visible:-outline-offset-2"
+  "flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors focus-visible:-outline-offset-2"
 const selectedTab =
   "relative font-bold text-primary before:absolute before:top-0 before:h-0.5 before:w-6 before:rounded-full before:bg-current"
 
@@ -107,7 +107,13 @@ function Links({
           />
           <UnreadBadge count={count} />
         </span>
-        <span className={cn("max-w-full wrap-anywhere", layout === "sidebar" && "max-lg:sr-only")}>
+        <span
+          className={cn(
+            "max-w-full wrap-anywhere",
+            layout === "sidebar" && "max-lg:sr-only",
+            layout === "tabs" && "@max-3xs:sr-only",
+          )}
+        >
           {t(key)}
         </span>
       </DestinationLink>
@@ -149,7 +155,7 @@ function NavigationSheet({
           className={cn(tabStyle, active && selectedTab)}
         >
           <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
-          {t("more")}
+          <span className="@max-3xs:sr-only">{t("more")}</span>
         </SheetTrigger>
       )}
       <SheetContent
@@ -175,11 +181,34 @@ function NavigationSheet({
 
 export function MobileNavigation({ lawyer }: { lawyer: boolean }) {
   const t = useTranslations("shell")
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const style = document.documentElement.style
+    const reset = () => {
+      style.removeProperty("--workspace-height")
+      style.removeProperty("--workspace-top")
+    }
+    const resize = () => {
+      const { scale, height, offsetTop } = viewport
+      if (scale !== 1) return reset()
+      style.setProperty("--workspace-height", `${height}px`)
+      style.setProperty("--workspace-top", `${offsetTop}px`)
+    }
+    resize()
+    viewport.addEventListener("resize", resize)
+    viewport.addEventListener("scroll", resize)
+    return () => {
+      viewport.removeEventListener("resize", resize)
+      viewport.removeEventListener("scroll", resize)
+      reset()
+    }
+  }, [])
   return (
     <nav
       data-mobile-nav
       aria-label={t("navigation")}
-      className="grid min-h-(--mobile-nav-height) shrink-0 auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
+      className="@container grid min-h-(--mobile-nav-height) shrink-0 auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
     >
       <Links items={lawyer ? lawyerTabs : clientTabs} layout="tabs" />
       {lawyer && <NavigationSheet lawyer={lawyer} />}
@@ -242,21 +271,8 @@ export function useChatViewport(view?: "list" | "thread") {
     if (!view) return
     const root = document.documentElement
     root.dataset.chatView = view
-    const viewport = window.visualViewport
-    function resize() {
-      if (!viewport || viewport.scale !== 1) return
-      root.style.setProperty("--chat-height", `${viewport.height}px`)
-      root.style.setProperty("--chat-top", `${viewport.offsetTop}px`)
-    }
-    resize()
-    viewport?.addEventListener("resize", resize)
-    viewport?.addEventListener("scroll", resize)
     return () => {
-      viewport?.removeEventListener("resize", resize)
-      viewport?.removeEventListener("scroll", resize)
       delete root.dataset.chatView
-      root.style.removeProperty("--chat-height")
-      root.style.removeProperty("--chat-top")
     }
   }, [view])
 }
@@ -279,7 +295,7 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         {t("skip")}
       </a>
-      <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r bg-card px-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] md:flex lg:w-64 lg:gap-8 lg:px-4 lg:pt-7 print:hidden">
+      <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col gap-5 overflow-y-auto overscroll-contain border-r bg-card px-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] md:flex lg:w-[min(25%,var(--container-3xs))] lg:gap-8 lg:px-4 lg:pt-7 print:hidden">
         <Link
           href={home}
           aria-label="СОЛОМОН"
@@ -323,7 +339,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <main
           id="main"
           tabIndex={-1}
-          className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 pt-5 pb-6 focus:outline-none sm:px-6 sm:pt-6 md:pb-10 lg:p-8 xl:px-10 print:p-0"
+          className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-[min(5%,1rem)] pt-5 pb-6 focus:outline-none sm:px-[min(5%,1.5rem)] sm:pt-6 md:pb-10 lg:p-[min(4%,2rem)] xl:px-10 print:p-0"
         >
           {children}
         </main>

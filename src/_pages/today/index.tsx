@@ -171,7 +171,7 @@ function Dashboard({ data }: { data: Summary | SavedSummary }) {
     )
   }
   return (
-    <section className="space-y-5">
+    <section className="@container space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-3xl">{t("home")}</h1>
         <span className="text-muted-foreground">
@@ -222,8 +222,8 @@ function Dashboard({ data }: { data: Summary | SavedSummary }) {
           </Link>
         </div>
       )}
-      <div className="grid items-start gap-5 lg:grid-cols-[1.45fr_1fr]">
-        <aside className="space-y-3 lg:col-start-2 lg:row-start-1">
+      <div className="grid grid-cols-1 items-start gap-5 @3xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <aside className="min-w-0 space-y-3 @3xl:col-start-2 @3xl:row-start-1">
           {data.hearing && (
             <Link
               prefetch={prefetch}
@@ -256,7 +256,7 @@ function Dashboard({ data }: { data: Summary | SavedSummary }) {
             </Link>
           )}
         </aside>
-        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
+        <div className="min-w-0 space-y-5 @3xl:col-start-1 @3xl:row-start-1">
           {agenda(true)}
           {live && data.pending.length > 0 && (
             <Card className="sm:p-6">

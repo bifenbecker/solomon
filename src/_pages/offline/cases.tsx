@@ -58,19 +58,19 @@ function SnapshotOverview({ item }: { item: CaseItem }) {
       ? { ...item, nextDeadline: null }
       : { ...item, nextHearing: null })
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Panel className="flex flex-col items-start gap-3 sm:p-5 lg:col-start-2 lg:row-start-1">
+    <div className="grid grid-cols-1 items-start gap-4 wrap-anywhere @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <Panel className="flex flex-col items-start gap-3 sm:p-5 @3xl:col-start-2 @3xl:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
         <NextEvent item={item} />
         {later && <NextEvent item={later} />}
       </Panel>
-      <Panel className="space-y-4 sm:p-5 lg:col-start-1 lg:row-start-1">
+      <Panel className="@container space-y-4 sm:p-5 @3xl:col-start-1 @3xl:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("details")}</h2>
         <dl className="divide-y">
           {fields.map((key) => (
             <div
               key={key}
-              className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(7rem,1fr)_2fr] sm:gap-4"
+              className="grid gap-1 py-3 first:pt-0 last:pb-0 @xs:grid-cols-[1fr_2fr] @xs:gap-4"
             >
               <dt className="text-sm text-muted-foreground">{t(key)}</dt>
               <dd className="wrap-anywhere">
@@ -102,7 +102,7 @@ export function OfflineCases({ cards, caseId }: { cards: Card[]; caseId?: string
     const card = available.find((card) => card.id === caseId)
     const item = card && caseItem(card)
     return (
-      <section className="min-w-0 space-y-4">
+      <section className="@container min-w-0 space-y-4">
         <a
           href="/cases"
           className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
