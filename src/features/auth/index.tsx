@@ -41,6 +41,7 @@ export function AuthSettings() {
     queryFn: () => api<Key[]>("/api/auth/passkeys"),
   })
   const [selection, setSelection] = useState<Selection | null>(null)
+  const [invalidName, setInvalidName] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const hasKeys = !!keys.data?.length
@@ -51,6 +52,7 @@ export function AuthSettings() {
   }
   function choose(next: Selection | null) {
     setError("")
+    setInvalidName(false)
     setSelection(next)
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -167,8 +169,13 @@ export function AuthSettings() {
                     autoComplete="off"
                     maxLength={64}
                     placeholder={t("keyExample")}
-                    aria-describedby={hasKeys ? "backup-key-help" : undefined}
+                    onChange={(event) => setInvalidName(!event.currentTarget.validity.valid)}
+                    aria-invalid={invalidName}
+                    aria-describedby={
+                      invalidName ? "key-name-error" : hasKeys ? "backup-key-help" : undefined
+                    }
                   />
+                  <FieldError id="key-name-error">{invalidName && t("required")}</FieldError>
                   {hasKeys && (
                     <FieldDescription id="backup-key-help">{t("backupKeyHelp")}</FieldDescription>
                   )}

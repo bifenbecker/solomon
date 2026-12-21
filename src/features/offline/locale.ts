@@ -13,6 +13,7 @@ const messages = {
     internal: "Лише адвокати справи",
     shared: "Адвокати та {name}",
     message: "Повідомлення",
+    enterText: "Введіть текст повідомлення.",
     enqueue: "Надіслати пізніше",
     queued: "Повідомлення збережено для надсилання.",
     signing:
@@ -28,6 +29,7 @@ const messages = {
     internal: "Только адвокаты дела",
     shared: "Адвокаты и {name}",
     message: "Сообщение",
+    enterText: "Введите текст сообщения.",
     enqueue: "Отправить позже",
     queued: "Сообщение сохранено для отправки.",
     signing:

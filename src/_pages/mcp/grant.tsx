@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { authenticate } from "@/features/auth/passkey"
+import { PasswordInput } from "@/features/auth/password"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import {
@@ -135,7 +136,9 @@ export function GrantForm() {
         </Button>
       </form>
       <fieldset className="min-w-0" disabled={busy}>
-        <legend className="mb-2 text-sm text-muted-foreground">{t("select")}</legend>
+        <legend data-required className="mb-2 text-sm text-muted-foreground">
+          {t("select")}
+        </legend>
         <div className="max-h-64 divide-y overflow-y-auto rounded-lg border px-3">
           {cases.isPending && <ListSkeleton variant="cases" />}
           {cases.isSuccess && !choices.length && !cases.hasNextPage && (
@@ -220,14 +223,7 @@ export function GrantForm() {
         ) : (
           <Field>
             <Label htmlFor="mcp-password">{t("password")}</Label>
-            <Input
-              required
-              type="password"
-              id="mcp-password"
-              name="password"
-              autoComplete="current-password"
-              maxLength={128}
-            />
+            <PasswordInput id="mcp-password" name="password" autoComplete="current-password" />
           </Field>
         )}
         <FieldError>{error}</FieldError>

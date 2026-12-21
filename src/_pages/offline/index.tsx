@@ -12,7 +12,7 @@ import {
   MessagesSquare,
   WifiOff,
 } from "lucide-react"
-import { Brand, Button, Card, Textarea } from "@/shared/ui"
+import { Brand, Button, Card, Field, FieldError, Label, Textarea } from "@/shared/ui"
 import { offlineSection } from "@/features/offline/section"
 import {
   connected,
@@ -79,6 +79,7 @@ function Composer({
   const dialog = card.dialogs[selected]
   const clientId = dialog?.clientId
   const text = dialog ? (texts.get(clientId) ?? "") : ""
+  const blank = !!text && !text.trim()
   const messages = card.messages.filter((item) => dialog && item.clientId === (clientId ?? null))
   return (
     <details>
@@ -144,23 +145,29 @@ function Composer({
             ))}
           </ol>
         )}
-        <Textarea
-          aria-label={t("message")}
-          placeholder={t("message")}
-          maxLength={8000}
-          value={text}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy || !dialog}
-          onChange={(event) => {
-            const value = event.target.value
-            setTexts((previous) => new Map(previous).set(clientId, value))
-            setStatus(undefined)
-            void draft(card.id, clientId, value).catch(() =>
-              setStatus((current) => current ?? "notSaved"),
-            )
-          }}
-        />
+        <Field>
+          <Label htmlFor={`message-${card.id}`}>{t("message")}</Label>
+          <Textarea
+            required
+            id={`message-${card.id}`}
+            aria-invalid={blank}
+            aria-describedby={blank ? `message-error-${card.id}` : undefined}
+            maxLength={8000}
+            value={text}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy || !dialog}
+            onChange={(event) => {
+              const value = event.target.value
+              setTexts((previous) => new Map(previous).set(clientId, value))
+              setStatus(undefined)
+              void draft(card.id, clientId, value).catch(() =>
+                setStatus((current) => current ?? "notSaved"),
+              )
+            }}
+          />
+          <FieldError id={`message-error-${card.id}`}>{blank && t("enterText")}</FieldError>
+        </Field>
         <p className="text-muted-foreground">{t("signing")}</p>
         <Button type="submit" disabled={busy || !text.trim()}>
           {t("enqueue")}

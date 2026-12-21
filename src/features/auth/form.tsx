@@ -2,14 +2,15 @@
 
 import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
-import { useEffect, useState } from "react"
-import { useForm } from "react-hook-form"
+import { useEffect, useRef, useState } from "react"
+import { useController, useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
 import { readSession, writeSession, type SessionState } from "@/shared/session"
 import { AppToaster } from "@/shared/ui/app-toaster"
 import { Button } from "@/shared/ui/button"
 import { Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui/field"
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/shared/ui/input-group"
 import { authenticate } from "./passkey"
 import { PasswordInput } from "./password"
 import { formatPhone, phoneValue, resolvePhone } from "./phone"
@@ -38,15 +39,29 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   const [error, setError] = useState<{ key: string; detail?: string; locale: string }>()
   const [offerLogin, setOfferLogin] = useState(false)
   const [destination, setDestination] = useState("")
+  const international = useRef(false)
   const {
     register,
+    control,
     handleSubmit,
     getValues,
     setValue,
     clearErrors,
     setError: setFieldError,
     formState: { errors, isSubmitting },
-  } = useForm<Fields>({ reValidateMode: "onChange" })
+  } = useForm<Fields>({ mode: "onChange" })
+  const { field: phoneField } = useController({
+    control,
+    name: "phone",
+    defaultValue: "",
+    rules: {
+      required: "badPhone",
+      validate: async (value) => {
+        const result = await resolvePhone(value)
+        return result === "badPhone" || result === "ambiguousPhone" ? result : true
+      },
+    },
+  })
   const busy = action !== "idle" || isSubmitting || !!destination
   useEffect(() => {
     toast.dismiss("auth")
@@ -166,8 +181,10 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         className="space-y-4 [&_input]:transition-none"
         onSubmitCapture={(event) => {
           const phone = event.currentTarget.elements.namedItem("phone")
-          if (phone instanceof HTMLInputElement && phoneValue(phone.value) !== getValues("phone"))
-            setValue("phone", phone.value)
+          if (phone instanceof HTMLInputElement) {
+            const value = phoneValue(phone.value, international.current)
+            if (value !== getValues("phone")) setValue("phone", value)
+          }
         }}
         onSubmit={submitForm}
         noValidate
@@ -201,23 +218,33 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         )}
         <Field>
           <Label htmlFor="phone">{t("phone")}</Label>
-          <Input
-            {...register("phone", {
-              setValueAs: phoneValue,
-              required: "badPhone",
-            })}
-            onFocus={(event) => formatPhone(event.currentTarget)}
-            onInput={(event) => formatPhone(event.currentTarget, event.nativeEvent)}
-            required
-            id="phone"
-            type="tel"
-            inputMode="tel"
-            maxLength={40}
-            autoComplete={registering ? "tel" : "username"}
-            placeholder="+380 67 123 4567"
-            aria-invalid={!!errors.phone}
-            aria-describedby={errors.phone ? "phone-error" : "phone-hint"}
-          />
+          <InputGroup>
+            <InputGroupInput
+              name={phoneField.name}
+              ref={phoneField.ref}
+              onBlur={phoneField.onBlur}
+              onFocus={(event) => formatPhone(event.currentTarget)}
+              onChange={(event) => {
+                const input = event.currentTarget
+                if (!input.value || input.value.startsWith("0")) international.current = false
+                if (/^\s*(\+|00)/.test(input.value)) international.current = true
+                formatPhone(input, event.nativeEvent)
+                phoneField.onChange(phoneValue(input.value, international.current))
+              }}
+              required
+              id="phone"
+              type="tel"
+              inputMode="tel"
+              maxLength={40}
+              autoComplete={registering ? "tel" : "username"}
+              placeholder="380 67 123 4567"
+              aria-invalid={!!errors.phone}
+              aria-describedby={errors.phone ? "phone-error" : "phone-hint"}
+            />
+            <InputGroupAddon>
+              <InputGroupText>+</InputGroupText>
+            </InputGroupAddon>
+          </InputGroup>
           {!errors.phone && <FieldDescription id="phone-hint">{t("phoneHint")}</FieldDescription>}
           <FieldError id="phone-error">{errors.phone?.message && t(errors.phone.message)}</FieldError>
         </Field>
@@ -250,6 +277,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
                 >
                   <input
                     type="radio"
+                    required
                     value={mode}
                     defaultChecked={mode === "backup"}
                     className="mt-0.5 size-5 shrink-0 accent-primary"

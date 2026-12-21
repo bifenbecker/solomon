@@ -13,6 +13,7 @@ export const buttonVariants = cva(
         secondary: "bg-secondary text-secondary-foreground hover:bg-primary/15",
         outline: "border border-input bg-card text-primary hover:border-primary hover:bg-muted",
         ghost: "text-primary hover:bg-secondary aria-expanded:bg-secondary",
+        input: "text-muted-foreground hover:text-primary active:text-primary",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         link: "text-primary underline decoration-primary/50 underline-offset-4 hover:decoration-current",
       },

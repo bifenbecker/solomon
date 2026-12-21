@@ -15,8 +15,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  Field,
+  FieldError,
   Input,
+  Label,
 } from "@/shared/ui"
+import { parseCode } from "./invite-code"
 
 const QR = dynamic(() => import("qrcode.react").then((mod) => mod.QRCodeSVG), { ssr: false })
 
@@ -26,6 +30,7 @@ export function InviteMember({ caseId }: { caseId: string }) {
   const [role, setRole] = useState<"lawyer" | "client">("client")
   const [copied, setCopied] = useState("")
   const [open, setOpen] = useState(false)
+  const [invalidCode, setInvalidCode] = useState(false)
   const invite = useMutation({
     mutationFn: () => post<{ code: string; expiresAt: string }>("/api/invites", { caseId, role }),
     gcTime: 0,
@@ -43,6 +48,7 @@ export function InviteMember({ caseId }: { caseId: string }) {
     setOpen(false)
     invite.reset()
     revoke.reset()
+    setInvalidCode(false)
     setCopied("")
     setRole("client")
   }
@@ -178,22 +184,30 @@ export function InviteMember({ caseId }: { caseId: string }) {
             className="grid gap-2"
             onSubmit={(event) => {
               event.preventDefault()
-              const code = String(new FormData(event.currentTarget).get("code")).trim().split("#").pop()
+              const code = parseCode(String(new FormData(event.currentTarget).get("code")))
+              setInvalidCode(!code)
               if (code && window.confirm(t("revokeConfirm"))) revoke.mutate(code)
             }}
           >
-            <label htmlFor="revoke-code" className="text-sm">
-              {t("revokeCode")}
-            </label>
-            <Input
-              id="revoke-code"
-              name="code"
-              required
-              maxLength={512}
-              autoComplete="off"
-              spellCheck={false}
-              defaultValue={invite.data?.code}
-            />
+            <Field>
+              <Label htmlFor="revoke-code">{t("revokeCode")}</Label>
+              <Input
+                id="revoke-code"
+                name="code"
+                required
+                maxLength={512}
+                autoComplete="off"
+                spellCheck={false}
+                defaultValue={invite.data?.code}
+                onChange={(event) => {
+                  if (revoke.isError) revoke.reset()
+                  setInvalidCode(!parseCode(event.currentTarget.value))
+                }}
+                aria-invalid={invalidCode}
+                aria-describedby={invalidCode ? "revoke-error" : undefined}
+              />
+              <FieldError id="revoke-error">{invalidCode && t("codeFormatError")}</FieldError>
+            </Field>
             {revoke.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {t(revoke.error.message === "invalid_invite" ? "previewError" : "actionError")}

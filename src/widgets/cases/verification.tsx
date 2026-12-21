@@ -216,6 +216,7 @@ function Verification({
             <label className="flex min-h-11 items-start gap-3 text-sm">
               <input
                 type="checkbox"
+                required
                 className="size-5 shrink-0 accent-primary"
                 checked={checked === checkId}
                 disabled={change.isPending}

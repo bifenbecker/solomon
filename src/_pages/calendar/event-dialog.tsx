@@ -187,6 +187,7 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
     setValue,
     formState: { isSubmitting, errors },
   } = useForm({
+    mode: "onChange",
     defaultValues: {
       date: dayKey(start),
       time: event ? format(start, "HH:mm") : "10:00",
@@ -196,9 +197,11 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
     },
   })
   const [selectedDate, selectedTime] = useWatch({ control, name: ["date", "time"] })
-  const times = possibleTimes(selectedDate, selectedTime)
+  const validDate = /^\d{4}-\d\d-\d\d$/.test(selectedDate) && selectedDate >= "1900-01-01"
+  const times = validDate ? possibleTimes(selectedDate, selectedTime) : []
   const [offset, setOffset] = useState(start.getTimezoneOffset())
   const chosen = times.find((time) => time.getTimezoneOffset() === offset) ?? times[0]
+  const timeError = !selectedTime ? t("enterTime") : validDate && !chosen && t("invalidTime")
   const busy = isSubmitting || deleting
   const locked = event?.kind === "personal" && !title
   const writable = (event ? event.editable : actor.lawyer) && (kind === "personal" || picker.ready)
@@ -327,9 +330,10 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
                   required
                   maxLength={200}
                   aria-invalid={!!errors.title}
+                  aria-describedby={errors.title ? "title-error" : undefined}
                   {...register("title", { validate: (value) => kind !== "personal" || !!value.trim() })}
                 />
-                <FieldError>{errors.title ? t("enterTitle") : null}</FieldError>
+                <FieldError id="title-error">{errors.title ? t("enterTitle") : null}</FieldError>
               </Field>
             ) : event ? (
               <p className="font-medium text-primary">
@@ -376,15 +380,25 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
                   min="1900-01-01"
                   max="9999-12-31"
                   required
+                  aria-invalid={!validDate}
+                  aria-describedby={!validDate ? "date-error" : undefined}
                   {...register("date")}
                 />
+                <FieldError id="date-error">{!validDate && t("invalidDate")}</FieldError>
               </Field>
               <Field>
                 <Label htmlFor="time">{t("time")}</Label>
-                <Input id="time" type="time" required {...register("time")} />
+                <Input
+                  id="time"
+                  type="time"
+                  required
+                  aria-invalid={!!timeError}
+                  aria-describedby={timeError ? "time-error" : undefined}
+                  {...register("time")}
+                />
+                <FieldError id="time-error">{timeError}</FieldError>
               </Field>
             </div>
-            {!chosen && <FieldError>{t("invalidTime")}</FieldError>}
             {times.length > 1 && (
               <Field>
                 <Label htmlFor="offset">{t("repeatedTime")}</Label>

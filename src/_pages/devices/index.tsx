@@ -9,6 +9,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
 import { confirmDeviceChange } from "@/features/auth/passkey"
 import { signOut } from "@/features/auth/logout"
+import { PasswordInput } from "@/features/auth/password"
 import { clearOffline } from "@/features/offline/storage"
 import { api, ApiProblem, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
@@ -30,6 +31,9 @@ import {
 } from "@/shared/ui"
 
 const Scanner = dynamic(() => import("@/shared/ui/qr-scanner"), { ssr: false })
+const recoveryFormat = /^[a-f0-9]{8}(?:-[a-f0-9]{8}){4}$/i
+const pairingFormat =
+  /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:(?::(?:[a-f0-9]{40}|[a-f0-9]{64})){2})?$/i
 type Confirmation =
   | { kind: "remove"; device: DeviceInfo }
   | { kind: "recoverAndRevoke"; device: DeviceInfo }
@@ -150,6 +154,9 @@ function DeviceFlow({ initial, name }: Props) {
   const [saved, setSaved] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [pairCode, setPairCode] = useState("")
+  const [edited, setEdited] = useState(false)
+  const recoveryValid = recoveryFormat.test(code.trim())
+  const pairValid = pairingFormat.test(pairCode.trim())
   const [confirmation, setConfirmation] = useState<Confirmation>()
   const [missing, setMissing] = useState(false)
   const { enrollment, reset } = state
@@ -212,6 +219,7 @@ function DeviceFlow({ initial, name }: Props) {
     setCode("")
     setRevokeId("")
     setPairCode("")
+    setEdited(false)
     setSaved(false)
     setDraft(undefined)
     setScanning(false)
@@ -515,6 +523,7 @@ function DeviceFlow({ initial, name }: Props) {
                 <Label className="min-h-11 cursor-pointer">
                   <input
                     type="checkbox"
+                    required
                     className="size-5 shrink-0 accent-primary"
                     checked={saved}
                     onChange={(event) => setSaved(event.target.checked)}
@@ -538,11 +547,21 @@ function DeviceFlow({ initial, name }: Props) {
                 <Input
                   id="recovery-code"
                   type="password"
+                  required
                   autoComplete="off"
                   maxLength={64}
                   value={code}
-                  onChange={(event) => setCode(event.target.value)}
+                  aria-invalid={edited && !recoveryValid}
+                  aria-describedby={edited && !recoveryValid ? "recovery-error" : undefined}
+                  onChange={(event) => {
+                    setEdited(true)
+                    setError("")
+                    setCode(event.target.value)
+                  }}
                 />
+                <FieldError id="recovery-error">
+                  {edited && !recoveryValid && t("recoveryFormat")}
+                </FieldError>
               </Field>
               {full && (
                 <fieldset className="min-w-0 space-y-3">
@@ -552,6 +571,7 @@ function DeviceFlow({ initial, name }: Props) {
                       <input
                         type="radio"
                         name="revoke-device"
+                        required
                         className="size-5 shrink-0 accent-primary"
                         checked={revokeId === device.id}
                         onChange={() => setRevokeId(device.id)}
@@ -567,7 +587,7 @@ function DeviceFlow({ initial, name }: Props) {
                 </fieldset>
               )}
               <Button
-                disabled={!code.trim() || (full && !replacement)}
+                disabled={!recoveryValid || (full && !replacement)}
                 onClick={() => {
                   if (replacement) {
                     setConfirmation({ kind: "recoverAndRevoke", device: replacement })
@@ -640,13 +660,21 @@ function DeviceFlow({ initial, name }: Props) {
                 <Label htmlFor="pair-code">{t("manual")}</Label>
                 <Input
                   id="pair-code"
+                  required
                   autoComplete="off"
                   value={pairCode}
                   maxLength={180}
-                  onChange={(event) => setPairCode(event.target.value)}
+                  aria-invalid={edited && !pairValid}
+                  aria-describedby={edited && !pairValid ? "pair-error" : undefined}
+                  onChange={(event) => {
+                    setEdited(true)
+                    setError("")
+                    setPairCode(event.target.value)
+                  }}
                 />
+                <FieldError id="pair-error">{edited && !pairValid && t("pairFormat")}</FieldError>
               </Field>
-              <Button disabled={!pairCode.trim()} onClick={() => lookup(pairCode)}>
+              <Button disabled={!pairValid} onClick={() => lookup(pairCode)}>
                 {t("lookup")}
               </Button>
             </>
@@ -707,14 +735,7 @@ function DeviceFlow({ initial, name }: Props) {
               ) : (
                 <Field>
                   <Label htmlFor="confirm-password">{t("password")}</Label>
-                  <Input
-                    id="confirm-password"
-                    name="password"
-                    type="password"
-                    required
-                    maxLength={128}
-                    autoComplete="current-password"
-                  />
+                  <PasswordInput id="confirm-password" name="password" autoComplete="current-password" />
                 </Field>
               )}
               {error && <FieldError>{error}</FieldError>}

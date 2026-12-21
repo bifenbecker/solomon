@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
+import { parseCode, validCode } from "@/features/cases/invite-code"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -24,20 +25,6 @@ import {
 type Preview = { number: string; leadName: string; role: "lawyer" | "client"; expiresAt: string }
 const key = "solomon-invite"
 const Scanner = dynamic(() => import("@/shared/ui/qr-scanner"), { ssr: false })
-
-function validCode(token: string) {
-  return (
-    token.length <= 128 && /^(?:[A-HJ-NP-Z2-9]{10}|[0-9A-F]{32})$/i.test(token.replace(/[\s-]/g, ""))
-  )
-}
-
-function parseCode(value: string, scanned = false) {
-  const raw = value.trim()
-  const prefix = `${location.origin}/invite#`
-  const token = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
-  if ((scanned && token === raw) || !validCode(token)) return ""
-  return token
-}
 
 export function InvitePage() {
   const t = useTranslations("cases")
@@ -260,10 +247,7 @@ export function InvitePage() {
                 maxLength={512}
                 onChange={(event) => {
                   if (preview.isError) clearPreview()
-                  if (entryError || invalid) {
-                    const malformed = (formatError || invalid) && !parseCode(event.currentTarget.value)
-                    setEntryError(malformed ? "codeFormatError" : undefined)
-                  }
+                  setEntryError(parseCode(event.currentTarget.value) ? undefined : "codeFormatError")
                 }}
                 aria-invalid={formatError || invalid}
                 aria-describedby={fieldError ? "invite-hint invite-error" : "invite-hint"}

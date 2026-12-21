@@ -56,6 +56,7 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
+    mode: "onChange",
     resolver: zodResolver(schema),
     defaultValues: {
       court: defaults?.court ?? "",
@@ -134,11 +135,11 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
           <Input
             id="tags"
             {...register("tags")}
-            aria-describedby="tags-help"
+            aria-describedby={errors.tags ? "tags-help tags-error" : "tags-help"}
             aria-invalid={!!errors.tags}
           />
           <FieldDescription id="tags-help">{t("tagsHelp")}</FieldDescription>
-          {errors.tags && <FieldError>{t("tagsLimit")}</FieldError>}
+          {errors.tags && <FieldError id="tags-error">{t("tagsLimit")}</FieldError>}
         </Field>
         <label className="flex items-start gap-3 border-t pt-4">
           <input
