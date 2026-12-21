@@ -2,7 +2,7 @@ name: Deploy Solomon
 
 on:
   push:
-    tags: ["**"]
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
 
 permissions: {}
 
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'bifenbecker/solomon' && github.event.created && !github.event.deleted && !github.event.forced
+    if: github.repository == 'bifenbecker/solomon' && github.event.created
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -36,9 +36,8 @@ jobs:
             echo "::error::Configure a tag ruleset before publishing releases."
             exit 1
           fi
-          revision=$(git rev-parse --verify "${GITHUB_SHA}^{commit}")
-          [[ $(git rev-parse HEAD) == "$revision" ]]
-          [[ $(git rev-parse --verify "${GITHUB_REF}^{commit}") == "$revision" ]]
+          revision=$(git rev-parse HEAD)
+          [[ $(git rev-parse "${GITHUB_REF}^{commit}") == "$revision" ]]
           git merge-base --is-ancestor "$revision" refs/remotes/origin/main
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
@@ -47,39 +46,32 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
-      - name: Check release sources
+      - name: Static checks
         shell: bash
         run: |
           npm ci --no-audit --no-fund
           npm run lint
           npm run typecheck
 
-      - name: Build and publish the runtime image
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         id: image
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REVISION: ${{ steps.source.outputs.revision }}
-        run: |
-          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
-          mkdir -m 700 "$DOCKER_CONFIG"
-          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          unset GH_TOKEN
-          image="ghcr.io/$GITHUB_REPOSITORY"
-          tags=(--tag "$image:sha-$REVISION")
-          if [[ $GITHUB_REF_NAME =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && $GITHUB_REF_NAME != sha-* ]]; then
-            tags+=(--tag "$image:$GITHUB_REF_NAME")
-          fi
-          docker buildx build --platform linux/amd64 --push "${tags[@]}" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$REVISION" \
-            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
-            --metadata-file "$RUNNER_TEMP/image.json" .
-          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
-          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Published \`$image@$digest\` for \`$REVISION\`" >> "$GITHUB_STEP_SUMMARY"
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:sha-${{ steps.source.outputs.revision }}
+            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
+            org.opencontainers.image.version=${{ github.ref_name }}
 
   attest:
     needs: publish

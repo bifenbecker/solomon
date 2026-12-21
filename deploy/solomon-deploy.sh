@@ -1,5 +1,4 @@
 #!/bin/bash
-# Install as /usr/local/sbin/solomon-deploy. Only the no-argument entry point is allowed by sudo.
 set -Eeuo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C GIT_TERMINAL_PROMPT=0
@@ -148,7 +147,6 @@ changing=0
 gated=0
 trap finish EXIT
 
-# Fetch public sources independently. Compose changes require a separate administrator review.
 git clone -q --no-checkout --no-tags --single-branch -b main "$source.git" "$work/repo"
 git -C "$work/repo" merge-base --is-ancestor "$revision" refs/remotes/origin/main
 git -C "$work/repo" merge-base --is-ancestor "$old" "$revision"
@@ -202,7 +200,6 @@ dc stop -t 30 worker app
 registry_idle
 snapshot
 
-# All three runtime services share the local alias in the reviewed Compose file.
 release=$next
 docker tag "$target" solomon:local
 if ! cmp -s "$work/applied" "$work/expected" || ! cmp -s "$previous/scripts/migrate.mjs" "$next/scripts/migrate.mjs"; then
