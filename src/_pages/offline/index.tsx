@@ -12,7 +12,7 @@ import {
   MessagesSquare,
   WifiOff,
 } from "lucide-react"
-import { Brand, Button, Card, Textarea } from "@/shared/ui"
+import { Brand, Button, buttonVariants, Card, Field, FieldError, Label, Textarea } from "@/shared/ui"
 import { offlineSection } from "@/features/offline/section"
 import {
   connected,
@@ -70,7 +70,10 @@ function Composer({
 }) {
   const t = translate(locale)
   const [texts, setTexts] = useState(
-    () => new Map(card.dialogs?.map((dialog) => [dialog.clientId, dialog.draft ?? ""])),
+    () =>
+      new Map(
+        card.dialogs?.map((dialog) => [dialog.clientId, { value: dialog.draft ?? "", edited: false }]),
+      ),
   )
   const [selected, setSelected] = useState(card.dialogs?.length === 1 ? 0 : -1)
   const [status, setStatus] = useState<"working" | "queued" | "notSaved">()
@@ -78,7 +81,9 @@ function Composer({
   if (!card.dialogs?.length) return null
   const dialog = card.dialogs[selected]
   const clientId = dialog?.clientId
-  const text = dialog ? (texts.get(clientId) ?? "") : ""
+  const entry = dialog && texts.get(clientId)
+  const text = entry?.value ?? ""
+  const blank = !!entry?.edited && !text.trim()
   const messages = card.messages.filter((item) => dialog && item.clientId === (clientId ?? null))
   return (
     <details>
@@ -93,7 +98,7 @@ function Composer({
           setStatus("working")
           try {
             await enqueue(card.id, clientId, text)
-            setTexts((previous) => new Map(previous).set(clientId, ""))
+            setTexts((previous) => new Map(previous).set(clientId, { value: "", edited: false }))
             setStatus("queued")
           } catch {
             setStatus("notSaved")
@@ -101,10 +106,11 @@ function Composer({
         }}
       >
         <label className="block">
-          {t("dialog")}
+          <span data-required={card.dialogs.length > 1 || undefined}>{t("dialog")}</span>
           <select
             className="mt-1 min-h-11 w-full rounded-lg border bg-background px-2"
-            value={selected}
+            required={card.dialogs.length > 1}
+            value={selected < 0 ? "" : selected}
             disabled={busy || card.dialogs.length === 1}
             onChange={(event) => {
               setSelected(Number(event.target.value))
@@ -112,7 +118,7 @@ function Composer({
             }}
           >
             {card.dialogs.length > 1 && (
-              <option value={-1} disabled>
+              <option value="" disabled>
                 {t("choose")}
               </option>
             )}
@@ -123,7 +129,7 @@ function Composer({
                   : dialog.clientId
                     ? t("shared", { name: dialog.name ?? "" })
                     : t("internal")}
-                {texts.get(dialog.clientId) && ` · ${t("draft")}`}
+                {texts.get(dialog.clientId)?.value && ` · ${t("draft")}`}
               </option>
             ))}
           </select>
@@ -144,23 +150,29 @@ function Composer({
             ))}
           </ol>
         )}
-        <Textarea
-          aria-label={t("message")}
-          placeholder={t("message")}
-          maxLength={8000}
-          value={text}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={busy || !dialog}
-          onChange={(event) => {
-            const value = event.target.value
-            setTexts((previous) => new Map(previous).set(clientId, value))
-            setStatus(undefined)
-            void draft(card.id, clientId, value).catch(() =>
-              setStatus((current) => current ?? "notSaved"),
-            )
-          }}
-        />
+        <Field>
+          <Label htmlFor={`message-${card.id}`}>{t("message")}</Label>
+          <Textarea
+            required
+            id={`message-${card.id}`}
+            aria-invalid={blank}
+            aria-describedby={blank ? `message-error-${card.id}` : undefined}
+            maxLength={8000}
+            value={text}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy || !dialog}
+            onChange={(event) => {
+              const value = event.target.value
+              setTexts((previous) => new Map(previous).set(clientId, { value, edited: true }))
+              setStatus(undefined)
+              void draft(card.id, clientId, value).catch(() =>
+                setStatus((current) => current ?? "notSaved"),
+              )
+            }}
+          />
+          <FieldError id={`message-error-${card.id}`}>{blank && t("enterText")}</FieldError>
+        </Field>
         <p className="text-muted-foreground">{t("signing")}</p>
         <Button type="submit" disabled={busy || !text.trim()}>
           {t("enqueue")}
@@ -378,19 +390,18 @@ export function OfflinePage() {
     if (active()) setReader({ ...reader, data: next })
   }
   const reconnect = (
-    <Button variant="outline" asChild>
-      <a
-        href="/settings#offline"
-        onClick={(event) => {
-          if (location.pathname === "/settings") {
-            event.preventDefault()
-            location.reload()
-          }
-        }}
-      >
-        {t("reconnect")}
-      </a>
-    </Button>
+    <a
+      className={buttonVariants({ variant: "outline" })}
+      href="/settings#offline"
+      onClick={(event) => {
+        if (location.pathname === "/settings") {
+          event.preventDefault()
+          location.reload()
+        }
+      }}
+    >
+      {t("reconnect")}
+    </a>
   )
   return (
     <main

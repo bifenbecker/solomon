@@ -52,10 +52,11 @@ function Confirm({
   const t = useTranslations("mcp")
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button variant={action === "approve" ? "default" : "outline"} disabled={disabled}>
-          {t(action)}
-        </Button>
+      <AlertDialogTrigger
+        disabled={disabled}
+        render={<Button variant={action === "approve" ? "default" : "outline"} />}
+      >
+        {t(action)}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileText, LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
@@ -10,7 +10,7 @@ import { translate } from "@/features/offline/locale"
 import { problemDetail } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
-import { Button, FieldError, Textarea } from "@/shared/ui"
+import { Button, FieldError, Label, Textarea } from "@/shared/ui"
 import { accessLost, send, type Scope } from "./model"
 
 function watchConnection(change: () => void) {
@@ -34,6 +34,7 @@ export const Composer = memo(function Composer({
   onDenied: (error: unknown) => void
 }) {
   const t = useTranslations("materials")
+  const common = useTranslations("common")
   const locale = useLocale()
   const actor = useActor()
   const client = useQueryClient()
@@ -45,10 +46,11 @@ export const Composer = memo(function Composer({
     () => true,
   )
   const chat = scope.kind === "chat"
+  const textId = useId()
   const key = scope.clientId ?? ""
   const { draft, persist, trackDraft } = useDraft(actor, scope.caseId, scope.clientId)
-  const [edited, setEdited] = useState(() => (chat ? drafts.get(key) : ""))
-  const text = edited ?? draft ?? ""
+  const [edited, setEdited] = useState(() => (chat ? drafts.get(key) : undefined))
+  const text = edited ?? (chat ? draft : undefined) ?? ""
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -61,6 +63,7 @@ export const Composer = memo(function Composer({
     retry: false,
   })
   const valid = docs ? !!file : !!text.trim() || !!file
+  const blankNote = scope.kind === "notes" && edited !== undefined && !valid
   const needsNetwork = !chat || !!file
   const blocked = busy || !valid || keys.isError || (!online && needsNetwork)
   const offlineHint = chat ? t("onlineOnly") : docs ? t("filesOnline") : t("notesOnline")
@@ -86,7 +89,8 @@ export const Composer = memo(function Composer({
     const unchanged = trackDraft()
     try {
       const state = await send(actor.id, scope, text.trim(), file, keys.data)
-      if (!chat || (unchanged() && (drafts.get(key) ?? draft) === text)) edit("")
+      if (!chat) setEdited(undefined)
+      else if (unchanged() && (drafts.get(key) ?? draft) === text) edit("")
       setFile(null)
       if (state === "sent") {
         void client.invalidateQueries({ queryKey: ["materials", scope.caseId] })
@@ -154,6 +158,11 @@ export const Composer = memo(function Composer({
           </Button>
         </div>
       )}
+      {scope.kind === "notes" && (
+        <Label data-required htmlFor={textId}>
+          {t("note")}
+        </Label>
+      )}
       <div className={cn("flex items-end", chat ? "gap-1 sm:gap-2" : "flex-wrap gap-2")}>
         {scope.kind !== "notes" && (
           <>
@@ -191,8 +200,12 @@ export const Composer = memo(function Composer({
         {!docs && (
           <Textarea
             ref={message}
-            aria-label={chat ? t("message") : t("note")}
-            placeholder={chat ? t("message") : t("note")}
+            id={textId}
+            required={!chat}
+            aria-invalid={blankNote}
+            aria-describedby={blankNote ? `${textId}-error` : undefined}
+            aria-label={chat ? t("message") : undefined}
+            placeholder={chat ? t("message") : undefined}
             rows={chat ? 1 : 3}
             className={
               chat
@@ -238,6 +251,7 @@ export const Composer = memo(function Composer({
         </Button>
       </div>
       {docs && <p className="text-sm text-muted-foreground">{limit}</p>}
+      <FieldError id={`${textId}-error`}>{blankNote && common("required")}</FieldError>
       {busy && (
         <output className={chat ? "sr-only" : "block text-sm text-muted-foreground"}>
           {t("sending")}

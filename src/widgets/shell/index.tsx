@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, type ReactNode } from "react"
+import { useLayoutEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -23,8 +23,8 @@ import { useActor } from "@/shared/session"
 import {
   Brand,
   Button,
+  buttonVariants,
   Sheet,
-  SheetClose,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -68,9 +68,11 @@ const selectedTab =
 function Links({
   items,
   layout,
+  onSelect,
 }: {
   items: readonly Destination[]
   layout: "sidebar" | "panel" | "tabs"
+  onSelect?: () => void
 }) {
   const path = usePathname()
   const t = useTranslations("shell")
@@ -78,9 +80,10 @@ function Links({
     const Icon = icons[key]
     const DestinationLink = key === "devices" ? "a" : Link
     const active = current(path, key)
-    const link = (
+    return (
       <DestinationLink
         key={key}
+        onClick={onSelect}
         href={href(key)}
         aria-current={active ? "page" : undefined}
         title={layout === "sidebar" ? t(key) : undefined}
@@ -109,17 +112,11 @@ function Links({
         </span>
       </DestinationLink>
     )
-    return layout === "panel" ? (
-      <SheetClose asChild key={key}>
-        {link}
-      </SheetClose>
-    ) : (
-      link
-    )
   })
 }
 
 function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
+  const [open, setOpen] = useState(false)
   const t = useTranslations("shell")
   const { lawyer } = useActor()
   const path = usePathname()
@@ -129,28 +126,21 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
       : [...clientLinks, "settings" as const]
     : more
   return (
-    <Sheet>
-      <SheetTrigger asChild>
-        {tablet ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="self-center lg:hidden"
-            aria-label={t("expand")}
-          >
-            <PanelLeftOpen className="size-5" aria-hidden="true" />
-          </Button>
-        ) : (
-          <button
-            type="button"
-            className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}
-          >
-            <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
-            {t("more")}
-          </button>
-        )}
-      </SheetTrigger>
+    <Sheet open={open} onOpenChange={setOpen}>
+      {tablet ? (
+        <SheetTrigger
+          render={<Button variant="ghost" size="icon" />}
+          className="self-center lg:hidden"
+          aria-label={t("expand")}
+        >
+          <PanelLeftOpen className="size-5" aria-hidden="true" />
+        </SheetTrigger>
+      ) : (
+        <SheetTrigger className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}>
+          <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
+          {t("more")}
+        </SheetTrigger>
+      )}
       <SheetContent
         side={tablet ? "left" : "bottom"}
         aria-describedby={undefined}
@@ -160,7 +150,7 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
           <SheetTitle>{tablet ? t("navigation") : t("more")}</SheetTitle>
         </SheetHeader>
         <nav aria-label={t("navigation")} className="grid gap-1">
-          <Links items={items} layout="panel" />
+          <Links items={items} layout="panel" onSelect={() => setOpen(false)} />
         </nav>
       </SheetContent>
     </Sheet>
@@ -287,16 +277,18 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href={home} className="mr-auto flex min-h-11 min-w-0 items-center rounded-lg">
           <Brand className="gap-2 text-xl [&>svg]:size-8" />
         </Link>
-        <Button variant="ghost" size="icon" asChild>
-          <Link
-            href="/notifications"
-            aria-label={t("notifications")}
-            aria-current={current(path, "notifications") ? "page" : undefined}
-            className="aria-[current=page]:bg-secondary"
-          >
-            <Bell className="size-5" aria-hidden="true" />
-          </Link>
-        </Button>
+        <Link
+          href="/notifications"
+          aria-label={t("notifications")}
+          aria-current={current(path, "notifications") ? "page" : undefined}
+          className={buttonVariants({
+            variant: "ghost",
+            size: "icon",
+            className: "aria-[current=page]:bg-secondary",
+          })}
+        >
+          <Bell className="size-5" aria-hidden="true" />
+        </Link>
         <Profile mobile />
       </header>
       <main

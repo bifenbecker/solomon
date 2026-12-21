@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { authenticate } from "@/features/auth/passkey"
+import { PasswordInput } from "@/features/auth/password"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import {
@@ -23,9 +24,7 @@ import {
   FieldError,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
   ListSkeleton,
@@ -135,7 +134,9 @@ export function GrantForm() {
         </Button>
       </form>
       <fieldset className="min-w-0" disabled={busy}>
-        <legend className="mb-2 text-sm text-muted-foreground">{t("select")}</legend>
+        <legend data-required className="mb-2 text-sm text-muted-foreground">
+          {t("select")}
+        </legend>
         <div className="max-h-64 divide-y overflow-y-auto rounded-lg border px-3">
           {cases.isPending && <ListSkeleton variant="cases" />}
           {cases.isSuccess && !choices.length && !cases.hasNextPage && (
@@ -192,18 +193,16 @@ export function GrantForm() {
       )}
       <Field>
         <Label htmlFor="mcp-ttl">{t("duration")}</Label>
-        <Select value={minutes} onValueChange={setMinutes} disabled={busy}>
+        <SelectField
+          items={["15", "30", "60"].map((value) => ({ value, label: t("minutes", { value }) }))}
+          value={minutes}
+          onValueChange={setMinutes}
+          disabled={busy}
+        >
           <SelectTrigger id="mcp-ttl">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            {["15", "30", "60"].map((value) => (
-              <SelectItem key={value} value={value}>
-                {t("minutes", { value })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </SelectField>
       </Field>
       <form className="space-y-4" onSubmit={grant}>
         {keys.isError ? (
@@ -220,14 +219,7 @@ export function GrantForm() {
         ) : (
           <Field>
             <Label htmlFor="mcp-password">{t("password")}</Label>
-            <Input
-              required
-              type="password"
-              id="mcp-password"
-              name="password"
-              autoComplete="current-password"
-              maxLength={128}
-            />
+            <PasswordInput id="mcp-password" name="password" autoComplete="current-password" />
           </Field>
         )}
         <FieldError>{error}</FieldError>
@@ -263,9 +255,7 @@ export function GrantForm() {
             />
           </Field>
           <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">{t("close")}</Button>
-            </DialogClose>
+            <DialogClose render={<Button variant="outline" />}>{t("close")}</DialogClose>
             <Button
               onClick={async () => {
                 try {

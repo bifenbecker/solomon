@@ -1,5 +1,4 @@
 import type { ComponentProps } from "react"
-import { Label as LabelPrimitive } from "radix-ui"
 import { cn } from "../lib/utils"
 
 export const controlStyle =
@@ -29,10 +28,11 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   )
 }
 
-export function Label({ className, ...props }: ComponentProps<typeof LabelPrimitive.Root>) {
+export function Label({ className, htmlFor, ...props }: ComponentProps<"label">) {
   return (
-    <LabelPrimitive.Root
+    <label
       data-slot="label"
+      htmlFor={htmlFor}
       className={cn(
         "flex items-center gap-2 text-sm leading-5 font-medium text-primary peer-disabled:opacity-60",
         className,

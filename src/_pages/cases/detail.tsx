@@ -10,6 +10,7 @@ import { toast } from "sonner"
 import {
   Badge,
   Button,
+  buttonVariants,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -42,10 +43,8 @@ function Management({ item }: { item: CaseItem }) {
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger asChild>
-          <Button variant="outline" size="icon" aria-label={t("manage")}>
-            <Ellipsis />
-          </Button>
+        <DialogTrigger render={<Button variant="outline" size="icon" />} aria-label={t("manage")}>
+          <Ellipsis />
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>
@@ -126,12 +125,10 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
             </div>
             {item.role !== "client" && (
               <div className="flex gap-2">
-                <Button asChild variant="outline">
-                  <Link href={`/cases/${id}/edit`}>
-                    <PencilLine />
-                    {t("edit")}
-                  </Link>
-                </Button>
+                <Link className={buttonVariants({ variant: "outline" })} href={`/cases/${id}/edit`}>
+                  <PencilLine />
+                  {t("edit")}
+                </Link>
                 {item.role === "lead" && <Management item={item} />}
               </div>
             )}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { Check, PencilLine, Search } from "lucide-react"
@@ -80,8 +80,9 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
   const actor = useActor()
   const t = useTranslations("cases")
   const [number, setNumber] = useState(isNumber(initialNumber) ? initialNumber : "")
+  const numberInput = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState(number)
-  const [invalid, setInvalid] = useState(false)
+  const [touched, setTouched] = useState(false)
   const [choice, setChoice] = useState<RegistryItem | "manual">()
   const preview = useQuery({
     queryKey: ["registry", "search", search],
@@ -94,12 +95,13 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
     retry: false,
   })
   const normalized = number.replace(/[№\s]/gu, "")
+  const invalid = touched && !isNumber(normalized)
   function lookup(manual: boolean) {
     if (!isNumber(normalized)) {
-      setInvalid(true)
+      setTouched(true)
+      numberInput.current?.focus()
       return
     }
-    setInvalid(false)
     setSearch(normalized)
     if (manual) setChoice("manual")
     else if (search === normalized) void preview.refetch()
@@ -130,6 +132,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
         <>
           <Card className="sm:p-6">
             <form
+              noValidate
               className="space-y-4"
               onSubmit={(event) => {
                 event.preventDefault()
@@ -140,6 +143,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
                 <Label htmlFor="case-number">{t("number")}</Label>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input
+                    ref={numberInput}
                     required
                     id="case-number"
                     spellCheck={false}
@@ -148,17 +152,18 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
                     value={number}
                     onChange={(event) => {
                       setNumber(event.target.value)
-                      setInvalid(false)
+                      setTouched(true)
                       setSearch("")
                     }}
                     aria-invalid={invalid}
+                    aria-describedby={invalid ? "number-error" : undefined}
                   />
-                  <Button disabled={preview.isFetching}>
+                  <Button type="submit" disabled={preview.isFetching}>
                     <Search />
                     {t(preview.isFetching ? "working" : "find")}
                   </Button>
                 </div>
-                {invalid && <FieldError>{t("numberError")}</FieldError>}
+                {invalid && <FieldError id="number-error">{t("numberError")}</FieldError>}
               </Field>
               <p className="text-sm text-muted-foreground">{t("previewHelp")}</p>
             </form>

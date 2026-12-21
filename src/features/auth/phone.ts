@@ -15,8 +15,9 @@ function dialString(raw: string) {
   return /^[1-9]/.test(number) ? `+${number}` : number
 }
 
-export function phoneValue(raw: string) {
+export function phoneValue(raw: string, international = false) {
   const value = dialString(raw)
+  if (international && /^[1-9]/.test(value)) return `+${value}`
   return value.startsWith("0") ? `+38${value}` : value
 }
 
@@ -53,14 +54,12 @@ export function formatPhone(input: HTMLInputElement, event?: Event) {
     })
   }
   const raw = input.value
-  const number = dialString(raw)
-  if (!/^\+?\d*$/.test(number)) return
+  const number = phoneValue(raw.replace(/(?!^)\+/g, ""))
   const start = input.selectionStart ?? raw.length
   const end = input.selectionEnd ?? start
-  const normalized = phoneValue(number)
-  const overLimit = normalized.length > 16
-  const phone = Formatter && !overLimit ? new Formatter("UA") : undefined
-  const value = phone?.input(number) ?? number
+  const overLimit = number.length > 16
+  const phone = Formatter && !overLimit && /^\+\d+$/.test(number) ? new Formatter() : undefined
+  const value = raw === "0" ? raw : (phone?.input(number) ?? number).replace(/^\+/, "")
   if (
     event instanceof InputEvent &&
     event.inputType === "insertText" &&
@@ -68,7 +67,7 @@ export function formatPhone(input: HTMLInputElement, event?: Event) {
     start > 0 &&
     (overLimit ||
       phone?.validateLength() === "TOO_LONG" ||
-      (normalized.startsWith("+380") && normalized.length > 13 && phone && !phone.isValid()))
+      (number.startsWith("+380") && number.length > 13 && phone && !phone.isValid()))
   ) {
     input.setRangeText("", start - 1, start, "end")
     formatPhone(input)

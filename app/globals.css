@@ -121,6 +121,18 @@
     @apply outline-2 outline-offset-2 outline-ring;
   }
 
+  :where(
+    label[data-required],
+    label > span[data-required],
+    legend[data-required],
+    [data-slot="field"]:has(:required) > label[for],
+    label:has(> input[type="checkbox"]:required),
+    fieldset:has(> label > input[type="radio"]:required) > legend
+  )::after {
+    content: "*" / "";
+    @apply text-destructive font-medium;
+  }
+
   ::selection {
     background: #d7f0bc;
     color: var(--accent-foreground);

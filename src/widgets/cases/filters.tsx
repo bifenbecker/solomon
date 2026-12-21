@@ -8,9 +8,7 @@ import {
   Button,
   Field,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
   Sheet,
@@ -80,22 +78,18 @@ export function CaseFilters({
     return (
       <Field>
         <Label htmlFor={`filter-${key}`}>{t(key)}</Label>
-        <Select
+        <SelectField
+          items={[
+            { value: "all", label: t("all") },
+            ...items.map((item) => ({ value: `:${item}`, label: key === "role" ? t(item) : item })),
+          ]}
           value={draft[key] ? `:${draft[key]}` : "all"}
           onValueChange={(next) => setDraft({ ...draft, [key]: next === "all" ? "" : next.slice(1) })}
         >
           <SelectTrigger id={`filter-${key}`}>
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{t("all")}</SelectItem>
-            {items.map((item) => (
-              <SelectItem key={item} value={`:${item}`}>
-                {key === "role" ? t(item) : item}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </SelectField>
       </Field>
     )
   }
@@ -107,20 +101,16 @@ export function CaseFilters({
         setOpen(next)
       }}
     >
-      <SheetTrigger asChild>
-        <Button
-          variant={count ? "secondary" : "outline"}
-          aria-label={`${t("filters")}: ${count}`}
-          className="max-sm:px-3"
-        >
-          <SlidersHorizontal />
-          <span className="hidden sm:inline">{t("filters")}</span>
-          {count > 0 && (
-            <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
-              {count}
-            </span>
-          )}
-        </Button>
+      <SheetTrigger
+        render={<Button variant={count ? "secondary" : "outline"} />}
+        aria-label={`${t("filters")}: ${count}`}
+        className="max-sm:px-3"
+      >
+        <SlidersHorizontal />
+        <span className="hidden sm:inline">{t("filters")}</span>
+        {count > 0 && (
+          <span className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{count}</span>
+        )}
       </SheetTrigger>
       <SheetContent>
         <SheetHeader>

@@ -32,9 +32,7 @@ import {
   FieldError,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -76,7 +74,7 @@ function useEventCases(id: string, picking: boolean) {
       .filter((item) => canSchedule(item) && !(unavailable && item.id === id)) ?? []
   // A case linked from its card may be outside the first page, but never pin it to search results.
   if (!search && checked && !options.some((item) => item.id === id)) options.unshift(checked)
-  const value = options.some((item) => item.id === id) ? id : ""
+  const value = options.some((item) => item.id === id) ? id : null
   const ready = !!checked && !checking && (!picking || (cases.isSuccess && !!value))
   return {
     search,
@@ -101,7 +99,7 @@ function CasePicker({
   const t = useTranslations("calendar")
   const { search, setSearch, cases, options, value, checking, unavailable } = picker
   return (
-    <Field>
+    <div className="space-y-2">
       <Label htmlFor="find-case">{t("findCase")}</Label>
       <Input
         type="search"
@@ -112,12 +110,19 @@ function CasePicker({
           setSearch(event.target.value)
         }}
       />
+      <Label data-required htmlFor="event-case">
+        {t("chooseCase")}
+      </Label>
       {cases.isError ? (
         <Button type="button" variant="outline" onClick={() => cases.refetch()}>
           {t("retry")}
         </Button>
       ) : (
-        <Select
+        <SelectField
+          items={options.map((item) => ({
+            value: item.id,
+            label: [item.number, item.court?.trim()].filter(Boolean).join(" · "),
+          }))}
           value={value}
           disabled={!options.length || cases.isPending}
           onValueChange={(value) => {
@@ -125,17 +130,10 @@ function CasePicker({
             if (item) onSelect(item)
           }}
         >
-          <SelectTrigger aria-label={t("chooseCase")}>
+          <SelectTrigger id="event-case" aria-required="true">
             <SelectValue placeholder={t("chooseCase")} />
           </SelectTrigger>
-          <SelectContent>
-            {options.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {[item.number, item.court?.trim()].filter(Boolean).join(" · ")}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </SelectField>
       )}
       {cases.isSuccess && !cases.hasNextPage && !options.length && !checking && !unavailable && (
         <output className="text-sm text-muted-foreground">{t("noCases")}</output>
@@ -150,7 +148,7 @@ function CasePicker({
           {t("more")}
         </Button>
       )}
-    </Field>
+    </div>
   )
 }
 
@@ -159,11 +157,11 @@ type Props = {
   event?: CalendarEvent
   title?: string
   caseId?: string
-  restoreFocus: (changed: boolean) => void
+  finalFocus: (changed: boolean) => HTMLElement | null
   onClose: (date?: Date) => void
 }
 
-export function EventDialog({ date, event, title, caseId, restoreFocus, onClose }: Props) {
+export function EventDialog({ date, event, title, caseId, finalFocus, onClose }: Props) {
   const actor = useActor()
   const t = useTranslations("calendar")
   const shell = useTranslations("shell")
@@ -187,6 +185,7 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
     setValue,
     formState: { isSubmitting, errors },
   } = useForm({
+    mode: "onChange",
     defaultValues: {
       date: dayKey(start),
       time: event ? format(start, "HH:mm") : "10:00",
@@ -196,9 +195,11 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
     },
   })
   const [selectedDate, selectedTime] = useWatch({ control, name: ["date", "time"] })
-  const times = possibleTimes(selectedDate, selectedTime)
+  const validDate = /^\d{4}-\d\d-\d\d$/.test(selectedDate) && selectedDate >= "1900-01-01"
+  const times = validDate ? possibleTimes(selectedDate, selectedTime) : []
   const [offset, setOffset] = useState(start.getTimezoneOffset())
   const chosen = times.find((time) => time.getTimezoneOffset() === offset) ?? times[0]
+  const timeError = !selectedTime ? t("enterTime") : validDate && !chosen && t("invalidTime")
   const busy = isSubmitting || deleting
   const locked = event?.kind === "personal" && !title
   const writable = (event ? event.editable : actor.lawyer) && (kind === "personal" || picker.ready)
@@ -280,13 +281,7 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
         if (!busy && !open) onClose()
       }}
     >
-      <DialogContent
-        showCloseButton={!locked}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault()
-          restoreFocus(changed.current)
-        }}
-      >
+      <DialogContent showCloseButton={!locked} finalFocus={() => finalFocus(changed.current)}>
         <DialogHeader>
           <DialogTitle>{t(locked ? "personal" : event ? "edit" : "add")}</DialogTitle>
           <DialogDescription>
@@ -301,22 +296,19 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
           <form id="calendar-event" className="space-y-4" onSubmit={submit}>
             <Field>
               <Label htmlFor="kind">{t("kind")}</Label>
-              <Select
+              <SelectField
+                items={(["personal", "hearing", "deadline"] as const).map((value) => ({
+                  value,
+                  label: t(value),
+                }))}
                 value={kind}
                 disabled={!!event}
-                onValueChange={(value) => setKind(value as CalendarEvent["kind"])}
+                onValueChange={setKind}
               >
                 <SelectTrigger id="kind">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  {(["personal", "hearing", "deadline"] as const).map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {t(item)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              </SelectField>
             </Field>
             {kind === "personal" ? (
               <Field>
@@ -327,9 +319,10 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
                   required
                   maxLength={200}
                   aria-invalid={!!errors.title}
+                  aria-describedby={errors.title ? "title-error" : undefined}
                   {...register("title", { validate: (value) => kind !== "personal" || !!value.trim() })}
                 />
-                <FieldError>{errors.title ? t("enterTitle") : null}</FieldError>
+                <FieldError id="title-error">{errors.title ? t("enterTitle") : null}</FieldError>
               </Field>
             ) : event ? (
               <p className="font-medium text-primary">
@@ -376,33 +369,40 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
                   min="1900-01-01"
                   max="9999-12-31"
                   required
+                  aria-invalid={!validDate}
+                  aria-describedby={!validDate ? "date-error" : undefined}
                   {...register("date")}
                 />
+                <FieldError id="date-error">{!validDate && t("invalidDate")}</FieldError>
               </Field>
               <Field>
                 <Label htmlFor="time">{t("time")}</Label>
-                <Input id="time" type="time" required {...register("time")} />
+                <Input
+                  id="time"
+                  type="time"
+                  required
+                  aria-invalid={!!timeError}
+                  aria-describedby={timeError ? "time-error" : undefined}
+                  {...register("time")}
+                />
+                <FieldError id="time-error">{timeError}</FieldError>
               </Field>
             </div>
-            {!chosen && <FieldError>{t("invalidTime")}</FieldError>}
             {times.length > 1 && (
               <Field>
                 <Label htmlFor="offset">{t("repeatedTime")}</Label>
-                <Select
+                <SelectField
+                  items={times.map((time) => ({
+                    value: String(time.getTimezoneOffset()),
+                    label: `UTC${format(time, "xxx")}`,
+                  }))}
                   value={String(chosen.getTimezoneOffset())}
                   onValueChange={(value) => setOffset(Number(value))}
                 >
                   <SelectTrigger id="offset">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
-                    {times.map((time) => (
-                      <SelectItem key={time.getTime()} value={String(time.getTimezoneOffset())}>
-                        UTC{format(time, "xxx")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                </SelectField>
               </Field>
             )}
             <fieldset>
@@ -438,16 +438,12 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
           )}
           {event && (
             <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="text-destructive sm:mr-auto"
-                  disabled={busy || !writable}
-                >
-                  <Trash2 aria-hidden="true" />
-                  {t("delete")}
-                </Button>
+              <AlertDialogTrigger
+                disabled={busy || !writable}
+                render={<Button variant="ghost" className="text-destructive sm:mr-auto" />}
+              >
+                <Trash2 aria-hidden="true" />
+                {t("delete")}
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>

@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Slot } from "radix-ui"
+import { useRender } from "@base-ui/react/use-render"
 import { cn } from "../lib/utils"
 
 export function Card({ className, ...props }: ComponentProps<"div">) {
@@ -33,11 +33,15 @@ const badgeVariants = cva(
 export function Badge({
   className,
   variant,
-  asChild,
+  render,
   ...props
-}: ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Component = asChild ? Slot.Root : "span"
-  return <Component data-slot="badge" className={cn(badgeVariants({ variant }), className)} {...props} />
+}: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return useRender({
+    defaultTagName: "span",
+    render,
+    state: { slot: "badge" },
+    props: { ...props, className: cn(badgeVariants({ variant }), className) },
+  })
 }
 
 export function Skeleton({ className, ...props }: ComponentProps<"div">) {
