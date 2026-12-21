@@ -79,6 +79,9 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
       report("cookies")
       return
     }
+    await import("../offline/storage")
+      .then(({ clearOtherDevice }) => clearOtherDevice(session.actor?.deviceId))
+      .catch(() => undefined)
     const next =
       session.status === "device_required"
         ? "/devices"

@@ -56,12 +56,11 @@ export function withDraft(data: Snapshot, caseId: string, clientId: string | und
 
 export type Envelope = {
   deviceId: string
-  credentialId: ArrayBuffer
   salt: Uint8Array<ArrayBuffer>
   ciphertext: Uint8Array
   revision: string
   stale: boolean
-}
+} & ({ key: CryptoKey } | { credentialId: ArrayBuffer })
 
 interface OfflineDB extends DBSchema {
   vault: { key: string; value: Envelope }
@@ -107,16 +106,20 @@ export async function write(row: Envelope, revision?: string, active?: () => boo
   }
 }
 
-export function watchVault(listener: () => void) {
+export function watchVault(listener: () => void, deviceId?: string) {
   source ??= crypto.randomUUID()
   const channel = new BroadcastChannel(name)
   channel.onmessage = (event) => {
     if (event.data !== source) listener()
   }
-  window.addEventListener(name, listener)
+  const local = (event: Event) => {
+    const target = (event as CustomEvent<string>).detail
+    if (!deviceId || !target || target === deviceId) listener()
+  }
+  window.addEventListener(name, local)
   return () => {
     channel.close()
-    window.removeEventListener(name, listener)
+    window.removeEventListener(name, local)
   }
 }
 
@@ -128,8 +131,8 @@ function broadcast() {
   }
 }
 
-function notify() {
-  window.dispatchEvent(new Event(name))
+function notify(deviceId?: string) {
+  window.dispatchEvent(new CustomEvent(name, { detail: deviceId }))
   broadcast()
 }
 
@@ -147,7 +150,7 @@ async function revoke(deviceId?: string, stale = false) {
       await tx.store.delete("current")
     }
     await tx.done
-    notify()
+    notify(deviceId)
   } finally {
     db.close()
   }
@@ -160,4 +163,13 @@ export function invalidate(deviceId: string) {
 export function clearOffline(deviceId?: string) {
   if (!deviceId) notify()
   return revoke(deviceId)
+}
+
+export async function clearOtherDevice(deviceId?: string, verify?: () => Promise<void>) {
+  if (!("indexedDB" in window)) return
+  const row = await load()
+  if (row && row.deviceId !== deviceId) {
+    await verify?.()
+    await clearOffline(row.deviceId)
+  }
 }

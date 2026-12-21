@@ -7,7 +7,6 @@ import { Bell, Download, Languages, LogOut, MonitorSmartphone } from "lucide-rea
 import { toast } from "sonner"
 import { AuthSettings } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
-import { OfflineSettings } from "@/features/offline"
 import { installApp, useInstallation } from "@/features/offline/installer"
 import { PushSettings } from "@/features/push"
 import { useActor } from "@/shared/session"
@@ -86,7 +85,6 @@ export function Settings() {
       <InstallSettings />
       <AuthSettings />
       <PushSettings />
-      <OfflineSettings />
       <Button disabled={busy} onClick={logout} variant="destructive">
         <LogOut />
         {t("logout")}

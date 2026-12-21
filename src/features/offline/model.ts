@@ -13,7 +13,7 @@ import {
 import { checkActor, replay, snapshot, type Approval, type QueueEvent } from "./sync"
 
 type State = {
-  status: "loading" | "unsupported" | "unprepared" | "off" | "locked" | "ready" | "changed" | "failed"
+  status: "loading" | "unsupported" | "unprepared" | "legacy" | "locked" | "ready" | "changed" | "failed"
   busy: boolean
   checkedAt: number
   count: number
@@ -63,18 +63,6 @@ export function lock() {
   update({ ...initial, status: "locked" })
 }
 
-export async function inspect(actor: Actor) {
-  const task = generation
-  const row = await load()
-  if (task !== generation || session) return
-  if (row && actor.deviceId !== row.deviceId) {
-    await checkActor(actor)
-    if (task === generation) await clearOffline(row.deviceId)
-    return
-  }
-  update({ status: row ? "locked" : "off" })
-}
-
 export function unsupported(status: "unsupported" | "unprepared" = "unsupported") {
   lock()
   update({ status })
@@ -107,42 +95,57 @@ async function save(current: Session, data: Snapshot) {
   update({ count: data.queue.length, checkedAt: data.checkedAt })
 }
 
-export async function unlock(actor: Actor) {
+export async function unlock(actor: Actor, mode: "auto" | "peer" | "migrate" = "auto") {
   if (state.busy || session) return
   const task = ++generation
   update({ busy: true })
   try {
-    const [{ openVault }, row, { parsePending }] = await Promise.all([
-      import("./vault"),
-      load(),
-      import("./pending"),
-    ])
+    let row = await load()
     if (task !== generation) return
-    if (row && row.deviceId !== actor.deviceId) throw new Error("expired")
-    if (!row && !navigator.onLine) throw new Error("offline")
-    const vault = await openVault(row)
+    if (mode === "peer" && (!row || row.deviceId !== actor.deviceId || row.stale)) {
+      update({ status: "locked", busy: false })
+      return
+    }
+    if (row && row.deviceId !== actor.deviceId) {
+      await checkActor(actor)
+      if (task !== generation) return
+      await clearOffline(row.deviceId)
+      if (task !== generation) return
+      row = undefined
+    }
+    if (row && "credentialId" in row && mode !== "migrate") {
+      update({ status: "legacy", busy: false })
+      return
+    }
+    if ((!row || mode === "migrate") && !navigator.onLine) throw new Error("offline")
+    const [{ openVault }, { parsePending }] = await Promise.all([import("./vault"), import("./pending")])
+    if (task !== generation) return
+    const vault = await openVault(row, mode === "migrate")
     if (task !== generation) return
     const old = vault.data
     if (old && (old.deviceId !== actor.deviceId || old.userId !== actor.id)) {
       await clearOffline(actor.deviceId)
       return
     }
-    if (!navigator.onLine && (!old || row?.stale || !valid(old.checkedAt))) throw new Error("expired")
-    const data = navigator.onLine || !old ? await snapshot(actor, old, row?.stale) : old
+    const local = mode === "peer" || (mode !== "migrate" && !navigator.onLine)
+    if (local && (!old || row?.stale || !valid(old.checkedAt))) throw new Error("expired")
+    const data = local && old ? old : await snapshot(actor, old, row?.stale)
     if (task !== generation) return
     session = { data, edits: new Map(), save: vault.save, suspend: vault.suspend, parsePending }
-    await save(session, data)
+    if (local) {
+      timer = window.setTimeout(lock, data.checkedAt + ttl - Date.now())
+      update({ count: data.queue.length, checkedAt: data.checkedAt })
+    } else await save(session, data)
     if (task !== generation) return
     update({ status: "ready", busy: false })
   } catch (error) {
     if (task === generation) {
       session = undefined
-      update({ busy: false })
-      if (error instanceof Error && error.message === "unsupported") unsupported()
+      update({ busy: false, status: mode === "migrate" ? "legacy" : "failed" })
     }
     throw error
   }
-  if (session.data.queue.length || session.refreshPending) {
+  if (mode !== "peer" && (session.data.queue.length || session.refreshPending)) {
     const { refreshPending, verify } = session
     session.refreshPending = false
     session.verify = false
@@ -191,12 +194,15 @@ export async function refresh(
     })
   } catch (error) {
     if (verify && !checked) {
-      if (task === generation) lock()
-      await invalidate(actor.deviceId)
+      if (task === generation) {
+        const count = state.count
+        lock()
+        update({ status: "failed", count })
+        await invalidate(actor.deviceId)
+      }
     }
     if (task === generation && !(error instanceof Error && error.message === "dropped")) {
-      if (!approve && session.data.queue.length) lock()
-      else update({ status: "failed" })
+      update({ status: "failed" })
     }
     throw error
   } finally {
@@ -214,6 +220,10 @@ export async function refresh(
 
 export function unlocked() {
   return !!session && active(session)
+}
+
+export function useOfflineReady() {
+  return useSyncExternalStore(subscribe, unlocked, () => false)
 }
 
 export function useDraft(actor: Actor, caseId: string, clientId?: string) {

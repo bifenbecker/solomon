@@ -1,4 +1,4 @@
-import { createMessage, decrypt, encrypt, readMessage } from "openpgp"
+import { createMessage, decrypt, encrypt, readMessage, type SessionKey } from "openpgp"
 import { type Envelope, type Snapshot, write } from "./storage"
 
 const config = {
@@ -8,35 +8,13 @@ const config = {
 }
 const random = () => crypto.getRandomValues(new Uint8Array(32))
 
-async function localKey(row?: Envelope) {
-  const salt = row?.salt ?? random()
-  const extensions = { prf: { eval: { first: salt } } }
-  let credentialId = row?.credentialId
-  if (!credentialId) {
-    const key = await navigator.credentials.create({
-      publicKey: {
-        challenge: random(),
-        rp: { name: "Solomon" },
-        user: { id: random(), name: "Solomon Offline", displayName: "Solomon Offline" },
-        pubKeyCredParams: [
-          { type: "public-key", alg: -7 },
-          { type: "public-key", alg: -257 },
-        ],
-        authenticatorSelection: { userVerification: "required", residentKey: "discouraged" },
-        extensions: { prf: {} },
-      },
-    })
-    if (!(key instanceof PublicKeyCredential) || !key.getClientExtensionResults().prf?.enabled) {
-      throw new Error("unsupported")
-    }
-    credentialId = key.rawId
-  }
+async function legacyPassword({ credentialId, salt }: Extract<Envelope, { credentialId: ArrayBuffer }>) {
   const key = await navigator.credentials.get({
     publicKey: {
       challenge: random(),
       userVerification: "required",
       allowCredentials: [{ id: credentialId, type: "public-key" }],
-      extensions,
+      extensions: { prf: { eval: { first: salt } } },
     },
   })
   if (!(key instanceof PublicKeyCredential)) throw new Error("locked")
@@ -47,36 +25,35 @@ async function localKey(row?: Envelope) {
     : new Uint8Array(result)
   const password = btoa(String.fromCharCode(...bytes))
   bytes.fill(0)
-  return {
-    async read(record: Envelope): Promise<Snapshot> {
-      const message = await readMessage({ binaryMessage: record.ciphertext, config })
-      const { data } = await decrypt({ message, passwords: [password], config })
-      return JSON.parse(data)
-    },
-    async save(snapshot: Snapshot, active: () => boolean, revision?: string) {
-      const ciphertext = await encrypt({
-        message: await createMessage({ text: JSON.stringify(snapshot) }),
-        passwords: [password],
-        format: "binary",
-        config,
-      })
-      const row = {
-        deviceId: snapshot.deviceId,
-        credentialId,
-        salt,
-        ciphertext,
-        revision: crypto.randomUUID(),
-        stale: false,
-      }
-      await write(row, revision, active)
-      return row
-    },
-  }
+  return password
 }
 
-export async function openVault(row?: Envelope) {
-  const key = await localKey(row)
-  const data = row ? await key.read(row) : undefined
+async function sessionKey(
+  key: CryptoKey,
+  salt: Uint8Array<ArrayBuffer>,
+  deviceId: string,
+): Promise<SessionKey> {
+  const info = new TextEncoder().encode(`solomon:offline:${deviceId}`)
+  const bytes = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, 256)
+  return { data: new Uint8Array(bytes), algorithm: "aes256", aeadAlgorithm: "gcm" }
+}
+
+export async function openVault(row?: Envelope, migrate = false) {
+  const legacy = row && "credentialId" in row ? row : undefined
+  const password = legacy && (await legacyPassword(legacy))
+  let data: Snapshot | undefined
+  if (row) {
+    const message = await readMessage({ binaryMessage: row.ciphertext, config })
+    const options =
+      "key" in row
+        ? { sessionKeys: [await sessionKey(row.key, row.salt, row.deviceId)] }
+        : { passwords: [password!] }
+    data = JSON.parse((await decrypt({ message, ...options, config })).data)
+  }
+  const key =
+    row && "key" in row
+      ? row.key
+      : await crypto.subtle.importKey("raw", random(), "HKDF", false, ["deriveBits"])
   let record = row
   return {
     data,
@@ -87,7 +64,27 @@ export async function openVault(row?: Envelope) {
       record = stale
     },
     async save(snapshot: Snapshot, active: () => boolean) {
-      record = await key.save(snapshot, active, record?.revision)
+      const keepLegacy = legacy && !migrate
+      const salt = keepLegacy ? legacy.salt : random()
+      const options = keepLegacy
+        ? { passwords: [password!] }
+        : { sessionKey: await sessionKey(key, salt, snapshot.deviceId) }
+      const ciphertext = await encrypt({
+        message: await createMessage({ text: JSON.stringify(snapshot) }),
+        ...options,
+        format: "binary",
+        config,
+      })
+      const next = {
+        deviceId: snapshot.deviceId,
+        ...(keepLegacy ? { credentialId: legacy.credentialId } : { key }),
+        salt,
+        ciphertext,
+        revision: crypto.randomUUID(),
+        stale: false,
+      }
+      await write(next, record?.revision, active)
+      record = next
     },
   }
 }

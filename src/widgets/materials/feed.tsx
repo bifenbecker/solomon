@@ -16,6 +16,7 @@ import { toast } from "sonner"
 import { api, post } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
+import { useOfflineReady } from "@/features/offline/model"
 import { Button, ListSkeleton, Skeleton } from "@/shared/ui"
 import { Conversation, type Match } from "./conversation"
 import {
@@ -85,8 +86,10 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
   const viewport = useRef<HTMLElement>(null)
   const acknowledged = useRef<Map<string, 1 | 2> | null>(null)
   const chat = scope.kind === "chat"
+  const offlineReady = useOfflineReady()
+  const published = useRef<string>("")
   useEffect(() => {
-    if (!chat) return
+    if (!chat || !offlineReady) return
     const recent = items
       .slice(0, 20)
       .flatMap((item) => {
@@ -95,13 +98,13 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
       })
       .reverse()
     if (recent.length) {
-      window.dispatchEvent(
-        new CustomEvent("solomon:messages", {
-          detail: { caseId: scope.caseId, clientId: scope.clientId ?? null, items: recent },
-        }),
-      )
+      const detail = { caseId: scope.caseId, clientId: scope.clientId ?? null, items: recent }
+      const signature = JSON.stringify(detail)
+      if (published.current === signature) return
+      published.current = signature
+      window.dispatchEvent(new CustomEvent("solomon:messages", { detail }))
     }
-  }, [chat, scope.caseId, scope.clientId, items, opened])
+  }, [chat, offlineReady, scope.caseId, scope.clientId, items, opened])
   useEffect(() => {
     const root = viewport.current
     if (!chat || !root) return

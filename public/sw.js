@@ -111,10 +111,10 @@ async function navigate(request) {
   if (saved) return saved
   const ru = self.navigator.language?.startsWith("ru")
   const text = ru
-    ? "Офлайн-экран ещё не сохранён. Подключитесь к интернету и откройте настройки."
-    : "Офлайн-екран ще не збережено. Підключіться до інтернету й відкрийте налаштування."
+    ? "Офлайн-экран ещё не сохранён. Подключитесь к интернету и откройте кабинет."
+    : "Офлайн-екран ще не збережено. Підключіться до інтернету й відкрийте кабінет."
   return new Response(
-    `<!doctype html><html lang="${ru ? "ru" : "uk"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solomon</title><h1>Solomon</h1><p>${text}</p><form action="/settings"><button>${ru ? "Настройки" : "Налаштування"}</button></form></html>`,
+    `<!doctype html><html lang="${ru ? "ru" : "uk"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solomon</title><h1>Solomon</h1><p>${text}</p><form action="/"><button>${ru ? "Открыть кабинет" : "Відкрити кабінет"}</button></form></html>`,
     {
       headers: {
         "Content-Type": "text/html; charset=utf-8",

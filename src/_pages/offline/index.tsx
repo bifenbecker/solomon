@@ -8,7 +8,6 @@ import {
   Fingerprint,
   FolderClosed,
   LayoutDashboard,
-  LockKeyhole,
   MessagesSquare,
   WifiOff,
 } from "lucide-react"
@@ -291,6 +290,7 @@ export function OfflinePage() {
   const t = translate(locale)
   const [status, setStatus] = useState<Status>("loading")
   const [reader, setReader] = useState<Reader>()
+  const [legacy, setLegacy] = useState(false)
   const section = useSyncExternalStore(watchSection, currentSection, () => undefined)
   const data = reader?.data
   const attempt = useRef(0)
@@ -321,14 +321,16 @@ export function OfflinePage() {
           const language = browserLocale()
           document.documentElement.lang = language
           setLocale(language)
-          if (reachable && !row && (reconnected || location.pathname === "/offline")) {
+          if (reachable && (reconnected || location.pathname === "/offline")) {
             const section = currentSection()
-            const target = section ? onlineRoutes[section[0]] : "/settings"
+            const target = section ? onlineRoutes[section[0]] : "/"
             if (location.pathname === target) location.reload()
             else location.replace(target)
             return
           }
-          setStatus(!row ? "off" : reachable ? "online" : row.stale ? "expired" : "locked")
+          setLegacy(!!row && "credentialId" in row)
+          if (!reachable && row && !row.stale && "key" in row) await unlock()
+          else setStatus(!row ? "off" : reachable ? "online" : row.stale ? "expired" : "locked")
         })
         .catch(() => {
           if (current === attempt.current) lock("error")
@@ -342,15 +344,29 @@ export function OfflinePage() {
       lock("reconnecting")
       check(true)
     }
-    const hide = () => lock()
-    const unwatch = "BroadcastChannel" in window ? watchVault(reset) : undefined
+    const hide = () => lock("loading")
+    const visibility = () => (document.hidden ? hide() : reset())
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) reset()
+    }
+    const unwatch =
+      "BroadcastChannel" in window
+        ? watchVault(() => {
+            if (!navigator.onLine) reset()
+            else online()
+          })
+        : undefined
     check()
+    document.addEventListener("visibilitychange", visibility)
+    window.addEventListener("pageshow", restore)
     window.addEventListener("pagehide", hide)
     window.addEventListener("online", online)
     window.addEventListener("offline", reset)
     return () => {
       cancel()
       unwatch?.()
+      document.removeEventListener("visibilitychange", visibility)
+      window.removeEventListener("pageshow", restore)
       window.removeEventListener("pagehide", hide)
       window.removeEventListener("online", online)
       window.removeEventListener("offline", reset)
@@ -359,14 +375,7 @@ export function OfflinePage() {
   useEffect(() => {
     if (!data) return
     const timer = window.setTimeout(() => lock("expired"), data.checkedAt + ttl - Date.now())
-    const visibility = () => {
-      if (document.hidden || !valid(data.checkedAt)) lock()
-    }
-    document.addEventListener("visibilitychange", visibility)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener("visibilitychange", visibility)
-    }
+    return () => window.clearTimeout(timer)
   }, [data])
   async function unlock() {
     const current = ++attempt.current
@@ -374,7 +383,7 @@ export function OfflinePage() {
     try {
       const unlocked = await readSnapshot()
       if (current !== attempt.current) return
-      if (document.hidden || !valid(unlocked.data.checkedAt)) lock()
+      if (document.hidden || !valid(unlocked.data.checkedAt)) lock("expired")
       else setReader(unlocked)
     } catch (error) {
       if (current !== attempt.current) return
@@ -392,9 +401,9 @@ export function OfflinePage() {
   const reconnect = (
     <a
       className={buttonVariants({ variant: "outline" })}
-      href="/settings#offline"
+      href={section ? onlineRoutes[section[0]] : "/"}
       onClick={(event) => {
-        if (location.pathname === "/settings") {
+        if (location.pathname === event.currentTarget.pathname) {
           event.preventDefault()
           location.reload()
         }
@@ -411,15 +420,7 @@ export function OfflinePage() {
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
-        {data && (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => lock()}>
-              <LockKeyhole aria-hidden="true" />
-              {t("lock")}
-            </Button>
-            {reconnect}
-          </div>
-        )}
+        {data && reconnect}
       </header>
       <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold text-primary">
         <WifiOff aria-hidden="true" className="size-5" />
@@ -457,9 +458,9 @@ export function OfflinePage() {
           <output className="block">{t(status)}</output>
           <div className="flex flex-wrap gap-2">
             {(status === "locked" || status === "error") && (
-              <Button onClick={unlock}>
-                <Fingerprint aria-hidden="true" />
-                {t("unlock")}
+              <Button onClick={legacy ? unlock : () => location.reload()}>
+                {legacy && <Fingerprint aria-hidden="true" />}
+                {t(legacy ? "unlock" : "retry")}
               </Button>
             )}
             {reconnect}
