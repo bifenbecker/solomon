@@ -1,0 +1,29 @@
+[commit.generation]
+template-append = """
+Write in English using Conventional Commits: type(optional-scope): imperative summary.
+Choose the type from the actual changes, e.g. feat, fix, refactor, perf, docs, or chore.
+Keep the subject under 72 characters. Omit the scope when it adds no information.
+"""
+
+[step.copy-ignored]
+include = []
+
+# Prepare each new worktree with its own local credentials.
+[[pre-start]]
+dependencies = "npm ci --prefer-offline --no-audit --no-fund"
+
+[[pre-start]]
+environment = "npm run setup"
+
+# Unstaged edits to tracked files could mask a broken staged change.
+[[pre-commit]]
+index = "git diff --exit-code --stat"
+
+[[pre-commit]]
+format = "git ls-files -z | xargs -0 ./node_modules/.bin/oxfmt --check --"
+lint = "npm run lint"
+types = "npm run typecheck"
+
+# Run the production build after rebasing onto the local target.
+[pre-merge]
+build = "npm run build"
