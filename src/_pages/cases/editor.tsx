@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { Check, PencilLine, Search } from "lucide-react"
@@ -80,6 +80,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
   const actor = useActor()
   const t = useTranslations("cases")
   const [number, setNumber] = useState(isNumber(initialNumber) ? initialNumber : "")
+  const numberInput = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState(number)
   const [touched, setTouched] = useState(false)
   const [choice, setChoice] = useState<RegistryItem | "manual">()
@@ -98,6 +99,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
   function lookup(manual: boolean) {
     if (!isNumber(normalized)) {
       setTouched(true)
+      numberInput.current?.focus()
       return
     }
     setSearch(normalized)
@@ -141,6 +143,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
                 <Label htmlFor="case-number">{t("number")}</Label>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input
+                    ref={numberInput}
                     required
                     id="case-number"
                     spellCheck={false}

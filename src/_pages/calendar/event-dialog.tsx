@@ -99,7 +99,7 @@ function CasePicker({
   const t = useTranslations("calendar")
   const { search, setSearch, cases, options, value, checking, unavailable } = picker
   return (
-    <Field>
+    <div className="space-y-2">
       <Label htmlFor="find-case">{t("findCase")}</Label>
       <Input
         type="search"
@@ -110,6 +110,9 @@ function CasePicker({
           setSearch(event.target.value)
         }}
       />
+      <Label data-required htmlFor="event-case">
+        {t("chooseCase")}
+      </Label>
       {cases.isError ? (
         <Button type="button" variant="outline" onClick={() => cases.refetch()}>
           {t("retry")}
@@ -127,7 +130,7 @@ function CasePicker({
             if (item) onSelect(item)
           }}
         >
-          <SelectTrigger aria-label={t("chooseCase")}>
+          <SelectTrigger id="event-case" aria-required="true">
             <SelectValue placeholder={t("chooseCase")} />
           </SelectTrigger>
         </SelectField>
@@ -145,7 +148,7 @@ function CasePicker({
           {t("more")}
         </Button>
       )}
-    </Field>
+    </div>
   )
 }
 

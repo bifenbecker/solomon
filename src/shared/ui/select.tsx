@@ -29,7 +29,7 @@ export function SelectField<Value extends string>({
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next)
+        if (next !== null && next !== value) onValueChange(next)
       }}
     >
       {children}

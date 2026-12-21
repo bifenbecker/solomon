@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, type ReactNode } from "react"
+import { useLayoutEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -25,7 +25,6 @@ import {
   Button,
   buttonVariants,
   Sheet,
-  SheetClose,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -69,9 +68,11 @@ const selectedTab =
 function Links({
   items,
   layout,
+  onSelect,
 }: {
   items: readonly Destination[]
   layout: "sidebar" | "panel" | "tabs"
+  onSelect?: () => void
 }) {
   const path = usePathname()
   const t = useTranslations("shell")
@@ -79,9 +80,10 @@ function Links({
     const Icon = icons[key]
     const DestinationLink = key === "devices" ? "a" : Link
     const active = current(path, key)
-    const link = (
+    return (
       <DestinationLink
         key={key}
+        onClick={onSelect}
         href={href(key)}
         aria-current={active ? "page" : undefined}
         title={layout === "sidebar" ? t(key) : undefined}
@@ -110,15 +112,11 @@ function Links({
         </span>
       </DestinationLink>
     )
-    return layout === "panel" ? (
-      <SheetClose key={key} nativeButton={false} role={undefined} render={link} />
-    ) : (
-      link
-    )
   })
 }
 
 function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
+  const [open, setOpen] = useState(false)
   const t = useTranslations("shell")
   const { lawyer } = useActor()
   const path = usePathname()
@@ -128,7 +126,7 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
       : [...clientLinks, "settings" as const]
     : more
   return (
-    <Sheet>
+    <Sheet open={open} onOpenChange={setOpen}>
       {tablet ? (
         <SheetTrigger
           render={<Button variant="ghost" size="icon" />}
@@ -152,7 +150,7 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
           <SheetTitle>{tablet ? t("navigation") : t("more")}</SheetTitle>
         </SheetHeader>
         <nav aria-label={t("navigation")} className="grid gap-1">
-          <Links items={items} layout="panel" />
+          <Links items={items} layout="panel" onSelect={() => setOpen(false)} />
         </nav>
       </SheetContent>
     </Sheet>

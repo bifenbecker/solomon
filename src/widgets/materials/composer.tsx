@@ -49,8 +49,8 @@ export const Composer = memo(function Composer({
   const textId = useId()
   const key = scope.clientId ?? ""
   const { draft, persist, trackDraft } = useDraft(actor, scope.caseId, scope.clientId)
-  const [edited, setEdited] = useState(() => (chat ? drafts.get(key) : ""))
-  const text = edited ?? draft ?? ""
+  const [edited, setEdited] = useState(() => (chat ? drafts.get(key) : undefined))
+  const text = edited ?? (chat ? draft : undefined) ?? ""
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -63,7 +63,7 @@ export const Composer = memo(function Composer({
     retry: false,
   })
   const valid = docs ? !!file : !!text.trim() || !!file
-  const blankNote = scope.kind === "notes" && !!text && !valid
+  const blankNote = scope.kind === "notes" && edited !== undefined && !valid
   const needsNetwork = !chat || !!file
   const blocked = busy || !valid || keys.isError || (!online && needsNetwork)
   const offlineHint = chat ? t("onlineOnly") : docs ? t("filesOnline") : t("notesOnline")
@@ -89,7 +89,8 @@ export const Composer = memo(function Composer({
     const unchanged = trackDraft()
     try {
       const state = await send(actor.id, scope, text.trim(), file, keys.data)
-      if (!chat || (unchanged() && (drafts.get(key) ?? draft) === text)) edit("")
+      if (!chat) setEdited(undefined)
+      else if (unchanged() && (drafts.get(key) ?? draft) === text) edit("")
       setFile(null)
       if (state === "sent") {
         void client.invalidateQueries({ queryKey: ["materials", scope.caseId] })

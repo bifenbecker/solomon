@@ -123,6 +123,7 @@
 
   :where(
     label[data-required],
+    label > span[data-required],
     legend[data-required],
     [data-slot="field"]:has(:required) > label[for],
     label:has(> input[type="checkbox"]:required),

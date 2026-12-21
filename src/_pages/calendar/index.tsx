@@ -281,9 +281,9 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
           finalFocus={(changed) => {
             const { trigger } = edit
             // A saved or deleted appointment loses its button when the list refreshes.
-            return trigger.isConnected && !trigger.disabled && !(changed && edit.event)
-              ? trigger
-              : listHeading.current
+            if (trigger.isConnected && !trigger.disabled && !(changed && edit.event)) return trigger
+            listHeading.current?.scrollIntoView({ block: "nearest" })
+            return listHeading.current
           }}
           onClose={(next) => {
             setEdit(undefined)

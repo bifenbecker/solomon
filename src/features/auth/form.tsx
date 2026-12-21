@@ -39,7 +39,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   const [error, setError] = useState<{ key: string; detail?: string; locale: string }>()
   const [offerLogin, setOfferLogin] = useState(false)
   const [destination, setDestination] = useState("")
-  const international = useRef(false)
+  const international = useRef<"prefix" | "number" | null>(null)
   const {
     register,
     control,
@@ -182,7 +182,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         onSubmitCapture={(event) => {
           const phone = event.currentTarget.elements.namedItem("phone")
           if (phone instanceof HTMLInputElement) {
-            const value = phoneValue(phone.value, international.current)
+            const value = phoneValue(phone.value, !!international.current)
             if (value !== getValues("phone")) setValue("phone", value)
           }
         }}
@@ -222,14 +222,47 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             <InputGroupInput
               name={phoneField.name}
               ref={phoneField.ref}
-              onBlur={phoneField.onBlur}
-              onFocus={(event) => formatPhone(event.currentTarget)}
+              onBlur={async (event) => {
+                phoneField.onBlur()
+                const input = event.currentTarget
+                const value = phoneValue(input.value, !!international.current)
+                if (!/^[3-9]\d{8}$/.test(value)) return
+                const resolved = await resolvePhone(value)
+                if (
+                  resolved !== `+380${value}` ||
+                  input.matches(":focus") ||
+                  value !== phoneValue(input.value, !!international.current)
+                )
+                  return
+                input.value = resolved
+                formatPhone(input)
+                phoneField.onChange(resolved)
+              }}
+              onFocus={(event) => {
+                const input = event.currentTarget
+                if (/^\s*(\+|00)/.test(input.value)) international.current = "number"
+                formatPhone(input)
+              }}
+              onPaste={(event) => {
+                const input = event.currentTarget
+                if (input.selectionStart === 0 && input.selectionEnd === input.value.length)
+                  international.current = null
+              }}
               onChange={(event) => {
                 const input = event.currentTarget
-                if (!input.value || input.value.startsWith("0")) international.current = false
-                if (/^\s*(\+|00)/.test(input.value)) international.current = true
+                const edit = event.nativeEvent
+                if (
+                  !input.value ||
+                  input.value.startsWith("0") ||
+                  (international.current === "number" &&
+                    edit instanceof InputEvent &&
+                    edit.data === input.value)
+                )
+                  international.current = null
+                if (/^\s*(\+|00)/.test(input.value)) international.current = "prefix"
                 formatPhone(input, event.nativeEvent)
-                phoneField.onChange(phoneValue(input.value, international.current))
+                if (international.current && input.value) international.current = "number"
+                phoneField.onChange(phoneValue(input.value, !!international.current))
               }}
               required
               id="phone"
