@@ -23,6 +23,7 @@ import { useActor } from "@/shared/session"
 import {
   Brand,
   Button,
+  buttonVariants,
   Sheet,
   SheetClose,
   SheetContent,
@@ -287,16 +288,18 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href={home} className="mr-auto flex min-h-11 min-w-0 items-center rounded-lg">
           <Brand className="gap-2 text-xl [&>svg]:size-8" />
         </Link>
-        <Button variant="ghost" size="icon" asChild>
-          <Link
-            href="/notifications"
-            aria-label={t("notifications")}
-            aria-current={current(path, "notifications") ? "page" : undefined}
-            className="aria-[current=page]:bg-secondary"
-          >
-            <Bell className="size-5" aria-hidden="true" />
-          </Link>
-        </Button>
+        <Link
+          href="/notifications"
+          aria-label={t("notifications")}
+          aria-current={current(path, "notifications") ? "page" : undefined}
+          className={buttonVariants({
+            variant: "ghost",
+            size: "icon",
+            className: "aria-[current=page]:bg-secondary",
+          })}
+        >
+          <Bell className="size-5" aria-hidden="true" />
+        </Link>
         <Profile mobile />
       </header>
       <main

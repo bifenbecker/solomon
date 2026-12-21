@@ -153,7 +153,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
                     }}
                     aria-invalid={invalid}
                   />
-                  <Button disabled={preview.isFetching}>
+                  <Button type="submit" disabled={preview.isFetching}>
                     <Search />
                     {t(preview.isFetching ? "working" : "find")}
                   </Button>

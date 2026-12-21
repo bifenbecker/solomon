@@ -11,7 +11,7 @@ import { OfflineSettings } from "@/features/offline"
 import { installApp, useInstallation } from "@/features/offline/installer"
 import { PushSettings } from "@/features/push"
 import { useActor } from "@/shared/session"
-import { Button, Card } from "@/shared/ui"
+import { Button, buttonVariants, Card } from "@/shared/ui"
 import { LanguageSelector } from "@/shared/ui/language-selector"
 
 function InstallSettings() {
@@ -73,18 +73,14 @@ export function Settings() {
           <LanguageSelector />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
-            <a href="/devices">
-              <MonitorSmartphone />
-              {t("devices")}
-            </a>
-          </Button>
-          <Button asChild variant="outline">
-            <Link href="/notifications">
-              <Bell />
-              {t("notifications")}
-            </Link>
-          </Button>
+          <a className={buttonVariants({ variant: "outline" })} href="/devices">
+            <MonitorSmartphone />
+            {t("devices")}
+          </a>
+          <Link className={buttonVariants({ variant: "outline" })} href="/notifications">
+            <Bell />
+            {t("notifications")}
+          </Link>
         </div>
       </Card>
       <InstallSettings />

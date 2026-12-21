@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
 import { readSession, writeSession, type SessionState } from "@/shared/session"
 import { AppToaster } from "@/shared/ui/app-toaster"
-import { Button } from "@/shared/ui/button"
+import { Button, buttonVariants } from "@/shared/ui/button"
 import { Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui/field"
 import { authenticate } from "./passkey"
 import { PasswordInput } from "./password"
@@ -293,9 +293,9 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
           </Button>
         )}
         {destination && (
-          <Button asChild className="w-full">
-            <a href={destination}>{t("continue")}</a>
-          </Button>
+          <a href={destination} className={buttonVariants({ className: "w-full" })}>
+            {t("continue")}
+          </a>
         )}
         <Button
           type="submit"

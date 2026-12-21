@@ -8,7 +8,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
 import { TZDate } from "@date-fns/tz"
 import type { CaseItem } from "@/entities/case"
 import { api } from "@/shared/api"
-import { Button, Card, ListSkeleton } from "@/shared/ui"
+import { Button, buttonVariants, Card, ListSkeleton } from "@/shared/ui"
 import { CaseTime, LoadError } from "./common"
 
 type CaseEvent = {
@@ -51,12 +51,10 @@ export function CaseEvents({ item }: { item: CaseItem }) {
           </Button>
         </div>
         {item.role !== "client" && !item.archivedAt && (
-          <Button asChild variant="outline">
-            <Link href={`/calendar?caseId=${item.id}`}>
-              <CalendarDays />
-              {t("calendar")}
-            </Link>
-          </Button>
+          <Link href={`/calendar?caseId=${item.id}`} className={buttonVariants({ variant: "outline" })}>
+            <CalendarDays />
+            {t("calendar")}
+          </Link>
         )}
       </div>
       {query.isError ? (

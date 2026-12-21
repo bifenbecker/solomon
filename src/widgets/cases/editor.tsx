@@ -9,7 +9,17 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "@/shared/validation"
 import { LockKeyhole, Save } from "lucide-react"
 import { toast } from "sonner"
-import { Button, Card, Field, FieldDescription, FieldError, Input, Label, Textarea } from "@/shared/ui"
+import {
+  Button,
+  buttonVariants,
+  Card,
+  Field,
+  FieldDescription,
+  FieldError,
+  Input,
+  Label,
+  Textarea,
+} from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
@@ -179,10 +189,10 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
       </Card>
       <FieldError>{errors.root?.message}</FieldError>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" asChild>
-          <Link href={item ? `/cases/${id}` : "/cases"}>{t("cancel")}</Link>
-        </Button>
-        <Button disabled={isSubmitting}>
+        <Link className={buttonVariants({ variant: "outline" })} href={item ? `/cases/${id}` : "/cases"}>
+          {t("cancel")}
+        </Link>
+        <Button type="submit" disabled={isSubmitting}>
           <Save />
           {isSubmitting ? t("working") : t("save")}
         </Button>

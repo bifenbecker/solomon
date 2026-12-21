@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Fingerprint, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { useActor } from "@/shared/session"
-import { Button, Card } from "@/shared/ui"
+import { Button, buttonVariants, Card } from "@/shared/ui"
 import { dateTime, translate } from "./locale"
 import { registerWorker } from "./installer"
 import {
@@ -174,9 +174,9 @@ export function OfflineSync() {
       <output>
         {t("pending", { count })} {status === "changed" && t("changed")}
       </output>
-      <Button asChild variant="outline">
-        <Link href="/settings#offline">{t("settings")}</Link>
-      </Button>
+      <Link href="/settings#offline" className={buttonVariants({ variant: "outline" })}>
+        {t("settings")}
+      </Link>
     </aside>
   )
 }

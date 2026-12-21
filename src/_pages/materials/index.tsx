@@ -12,6 +12,7 @@ import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import {
   Button,
+  buttonVariants,
   Card,
   Input,
   ListSkeleton,
@@ -186,15 +187,16 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
         </div>
       )}
       {selected && !chat && (
-        <Button asChild variant="link" className="h-auto p-0 text-left">
-          <Link href={`/cases/${selected.id}`}>
-            <FolderOpen aria-hidden="true" />
-            <span className="wrap-anywhere">
-              {t("openCase")} № {selected.number}
-            </span>
-            <ArrowUpRight aria-hidden="true" />
-          </Link>
-        </Button>
+        <Link
+          href={`/cases/${selected.id}`}
+          className={cn(buttonVariants({ variant: "link" }), "h-auto p-0 text-left")}
+        >
+          <FolderOpen aria-hidden="true" />
+          <span className="wrap-anywhere">
+            {t("openCase")} № {selected.number}
+          </span>
+          <ArrowUpRight aria-hidden="true" />
+        </Link>
       )}
       <div
         className={cn(
@@ -226,9 +228,9 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
                 {t("retry")}
               </Button>
             )}
-            <Button asChild variant="link">
-              <Link href="/cases">{t("cases")}</Link>
-            </Button>
+            <Link href="/cases" className={buttonVariants({ variant: "link" })}>
+              {t("cases")}
+            </Link>
           </Card>
         )}
       </div>

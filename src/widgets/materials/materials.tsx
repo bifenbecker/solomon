@@ -11,6 +11,7 @@ import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import {
   Button,
+  buttonVariants,
   Card,
   ListSkeleton,
   Select,
@@ -35,17 +36,16 @@ type Props = {
 export function ChatBack({ caseId }: { caseId?: string }) {
   const t = useTranslations("materials")
   return (
-    <Button asChild size="icon" variant="ghost" className="rounded-full md:hidden">
-      <Link
-        data-chat-back
-        href={caseId ? `/cases/${caseId}` : "/chats"}
-        aria-label={t(caseId ? "backToCase" : "backToChats")}
-        replace
-        prefetch={false}
-      >
-        <ArrowLeft className="size-5" aria-hidden="true" />
-      </Link>
-    </Button>
+    <Link
+      className={cn(buttonVariants({ size: "icon", variant: "ghost" }), "rounded-full md:hidden")}
+      data-chat-back
+      href={caseId ? `/cases/${caseId}` : "/chats"}
+      aria-label={t(caseId ? "backToCase" : "backToChats")}
+      replace
+      prefetch={false}
+    >
+      <ArrowLeft className="size-5" aria-hidden="true" />
+    </Link>
   )
 }
 

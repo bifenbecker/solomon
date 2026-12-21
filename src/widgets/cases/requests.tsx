@@ -6,7 +6,7 @@ import { ChevronRight, MailOpen } from "lucide-react"
 import Link from "next/link"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card } from "@/shared/ui"
+import { Badge, buttonVariants, Card } from "@/shared/ui"
 import { LoadError } from "./common"
 import { VerifyRequest } from "./verification"
 
@@ -52,12 +52,13 @@ export function Invitations() {
               </p>
             </div>
             {request.incoming ? (
-              <Button asChild size="sm" variant="outline">
-                <Link href={`/cases/${request.caseId}?tab=members`}>
-                  {t("review")}
-                  <ChevronRight />
-                </Link>
-              </Button>
+              <Link
+                href={`/cases/${request.caseId}?tab=members`}
+                className={buttonVariants({ size: "sm", variant: "outline" })}
+              >
+                {t("review")}
+                <ChevronRight />
+              </Link>
             ) : request.status === "pending" ? (
               <VerifyRequest
                 key={request.requestUpdatedAt}

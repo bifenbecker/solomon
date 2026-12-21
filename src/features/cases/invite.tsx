@@ -199,7 +199,7 @@ export function InviteMember({ caseId }: { caseId: string }) {
                 {t(revoke.error.message === "invalid_invite" ? "previewError" : "actionError")}
               </p>
             )}
-            <Button variant="destructive" disabled={revoke.isPending || invite.isPending}>
+            <Button type="submit" variant="destructive" disabled={revoke.isPending || invite.isPending}>
               {t("revokeInvite")}
             </Button>
           </form>
