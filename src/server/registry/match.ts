@@ -115,7 +115,7 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
       [caseId],
     )
     if (actor) await authorize(actor, caseId, "edit", q)
-    const missing = { matched: false, updated: false, ambiguous: false, sourceAt: null }
+    const missing = { status: "missing", sourceAt: null } as const
     if (!record || (!record.tracking && !actor)) return missing
     if (choice && !record.tracking) throw new HttpError(409, "registry_changed")
     const items = await candidates(q, record.number)
@@ -130,7 +130,7 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
         if (ambiguous && tracking)
           await notify(q, caseId, "registry_ambiguous", tracking.since.toISOString())
       }
-      return { ...missing, ambiguous }
+      return ambiguous ? ({ status: "ambiguous", sourceAt: null } as const) : missing
     }
     if (record.tracking) {
       await q(
@@ -192,7 +192,7 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
       )
       if (updated && !actor) await notify(q, caseId, "registry_update", saved.version)
     }
-    return { matched: true, updated, ambiguous: false, sourceAt: item.updatedAt }
+    return { status: updated ? "updated" : "unchanged", sourceAt: item.updatedAt } as const
   })
 }
 

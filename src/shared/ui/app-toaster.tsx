@@ -10,7 +10,7 @@ export function AppToaster() {
     <Toaster
       className="app-toasts"
       containerAriaLabel={t("notifications")}
-      position="bottom-right"
+      position="top-center"
       theme="light"
       closeButton
       expand

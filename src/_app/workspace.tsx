@@ -80,6 +80,7 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     }
     source.onmessage = ({ data }) => {
       const topics = new Set<string>(JSON.parse(data))
+      const progress = topics.delete("registry-progress")
       for (const detail of topics)
         window.dispatchEvent(new CustomEvent("solomon:invalidate", { detail }))
       if (topics.has("members")) {
@@ -97,6 +98,8 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
       }
       if (topics.has("calendar")) topics.add("cases")
       if (topics.has("cases")) topics.add("registry")
+      if (progress && !topics.has("registry"))
+        void cache.invalidateQueries({ queryKey: ["registry", "status"] })
       if (topics.has("registry") || topics.has("notifications")) topics.add("today")
       for (const topic of topics) void cache.invalidateQueries({ queryKey: [topic] })
     }

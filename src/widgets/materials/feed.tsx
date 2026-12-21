@@ -49,7 +49,7 @@ function contentFor(opened: Map<string, Opened>, item: Item) {
 }
 
 function useContents(items: Item[], scope: Scope) {
-  const [opened, setOpened] = useState<Map<string, Opened>>(new Map())
+  const [opened, setOpened] = useState(() => new Map<string, Opened>())
   useEffect(() => {
     let active = true
     const missing = items.filter((item) => contentFor(opened, item) === undefined).slice(0, 30)
@@ -83,6 +83,7 @@ function useContents(items: Item[], scope: Scope) {
 
 function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userId: string) {
   const viewport = useRef<HTMLElement>(null)
+  const acknowledged = useRef<Map<string, 1 | 2> | null>(null)
   const chat = scope.kind === "chat"
   useEffect(() => {
     if (!chat) return
@@ -104,17 +105,27 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
   useEffect(() => {
     const root = viewport.current
     if (!chat || !root) return
+    const receipts = (acknowledged.current ??= new Map<string, 1 | 2>())
     const pending = new Set(
       items
-        .filter((item) => item.authorId !== userId && item.status !== 2 && contentFor(opened, item))
+        .filter(
+          (item) =>
+            item.authorId !== userId &&
+            item.status !== 2 &&
+            receipts.get(item.id) !== 2 &&
+            contentFor(opened, item),
+        )
         .map((item) => item.id),
     )
     if (!pending.size) return
     const ack = (ids: string[], read: boolean) => {
+      const status = read ? 2 : 1
       for (let i = 0; i < ids.length; i += 100) {
-        void post(`${base}/receipts`, { caseId: scope.caseId, ids: ids.slice(i, i + 100), read }).catch(
-          () => {},
-        )
+        const batch = ids.slice(i, i + 100)
+        for (const id of batch) receipts.set(id, status)
+        void post(`${base}/receipts`, { caseId: scope.caseId, ids: batch, read }).catch(() => {
+          for (const id of batch) if (receipts.get(id) === status) receipts.delete(id)
+        })
       }
     }
     const visible = new Set<string>()
@@ -134,7 +145,9 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
       if (pending.has(element.id)) observer.observe(element)
     }
     ack(
-      items.filter((item) => !item.status && pending.has(item.id)).map((item) => item.id),
+      items
+        .filter((item) => !item.status && pending.has(item.id) && !receipts.has(item.id))
+        .map((item) => item.id),
       false,
     )
     document.addEventListener("visibilitychange", markRead)
@@ -325,7 +338,8 @@ export function Feed({
   )
   const { opened, retry } = useContents(items, scope)
   const viewport = useChat(items, opened, scope, actor.id)
-  const rows = useMemo(() => {
+  const timeline = useMemo(() => {
+    if (!chat) return items.map((item) => ({ item, day: undefined, time: undefined, grouped: false }))
     const timeZone = "Europe/Kyiv"
     const day = new Intl.DateTimeFormat(locale, {
       day: "numeric",
@@ -339,16 +353,25 @@ export function Feed({
       hourCycle: "h23",
       timeZone,
     })
-    return (chat ? items.toReversed() : items).map((item) => {
+    let previousDay = ""
+    let previousTime = 0
+    return items.toReversed().map((item, index, list) => {
       const date = new Date(item.at)
-      return {
-        item,
-        content: contentFor(opened, item),
-        day: chat ? day.format(date) : undefined,
-        time: chat ? clock.format(date) : undefined,
-      }
+      const label = day.format(date)
+      const newDay = label !== previousDay
+      const grouped =
+        !newDay &&
+        list[index - 1]?.authorId === item.authorId &&
+        Math.abs(date.getTime() - previousTime) < 300_000
+      previousDay = label
+      previousTime = date.getTime()
+      return { item, day: newDay ? label : undefined, time: clock.format(date), grouped }
     })
-  }, [chat, items, locale, opened])
+  }, [chat, items, locale])
+  const rows = useMemo(
+    () => timeline.map((row) => ({ ...row, content: contentFor(opened, row.item) })),
+    [timeline, opened],
+  )
   const Icon = chat ? MessagesSquare : scope.kind === "notes" ? NotebookPen : FileLock2
   const warning = stream.isError && !stream.isFetchNextPageError && (
     <div role="alert" className="space-y-2 p-4 text-sm text-destructive">
@@ -386,17 +409,10 @@ export function Feed({
           <p className="max-w-sm text-sm text-muted-foreground">{t(`hint.${scope.kind}`)}</p>
         </div>
       )
-    return rows.map(({ item, content, day, time }, index) => {
-      const before = rows[index - 1]
-      const newDay = day && before?.day !== day
-      const grouped =
-        chat &&
-        !newDay &&
-        before?.item.authorId === item.authorId &&
-        Math.abs(Date.parse(item.at) - Date.parse(before.item.at)) < 300_000
+    return rows.map(({ item, content, day, time, grouped }) => {
       return (
         <Fragment key={item.id}>
-          {newDay && (
+          {day && (
             <div className="mt-4 flex justify-center first:mt-0">
               <time
                 dateTime={item.at}

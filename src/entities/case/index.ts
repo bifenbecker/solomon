@@ -37,9 +37,8 @@ export type RequestVerification = {
   role: "lawyer" | "client"
   requestUpdatedAt: string
   fingerprints: string[]
-  confirmed: boolean
+  confirmation: "none" | "lead" | "requester" | "both"
   leadId: string
   leadName: string
   leadFingerprints: string[]
-  leadConfirmed: boolean
 }

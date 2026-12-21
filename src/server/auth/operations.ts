@@ -21,7 +21,7 @@ const phone = z
   .regex(/^\+?[\d ()-]+$/)
   .transform((raw, ctx) => {
     const parsed = parsePhoneNumberFromString(raw, { defaultCountry: "UA", extract: false })
-    if (!parsed?.isValid() || parsed.ext) {
+    if (!parsed?.isValid() || parsed.ext || parsed.number.length > 16) {
       ctx.addIssue({ code: "custom", message: "phone" })
       return z.NEVER
     }

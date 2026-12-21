@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { ArrowUpRight, LockKeyhole, Search, X } from "lucide-react"
+import { ArrowLeft, ArrowUpRight, LockKeyhole, Search, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { invalidate } from "@/features/offline/storage"
 import { api } from "@/shared/api"
@@ -24,7 +24,30 @@ import { Feed } from "./feed"
 import { HistoryShare } from "./history"
 import { accessLost, base, type Channels, type Mode } from "./model"
 
-type Props = { caseId: string; mode: Mode; initialClientId?: string; caseNumber?: string }
+type Props = {
+  caseId: string
+  mode: Mode
+  initialClientId?: string
+  caseNumber?: string
+  embedded?: boolean
+}
+
+export function ChatBack({ caseId }: { caseId?: string }) {
+  const t = useTranslations("materials")
+  return (
+    <Button asChild size="icon" variant="ghost" className="rounded-full md:hidden">
+      <Link
+        data-chat-back
+        href={caseId ? `/cases/${caseId}` : "/chats"}
+        aria-label={t(caseId ? "backToCase" : "backToChats")}
+        replace
+        prefetch={false}
+      >
+        <ArrowLeft className="size-5" aria-hidden="true" />
+      </Link>
+    </Button>
+  )
+}
 
 export function Materials(props: Props) {
   const actor = useActor()
@@ -36,7 +59,7 @@ export function Materials(props: Props) {
   )
 }
 
-function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
+function Panel({ caseId, mode, initialClientId, caseNumber, embedded }: Props) {
   const actor = useActor()
   const t = useTranslations("materials")
   const [dialog, setDialog] = useState(initialClientId ?? "")
@@ -88,7 +111,15 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
         drafts.delete(id)
     }
   }, [channels.data, drafts, client, actor.id])
-  if (channels.isPending) return <ListSkeleton variant={mode === "chat" ? "chat" : "documents"} />
+  const chat = mode === "chat"
+  const back = chat && <ChatBack caseId={embedded ? caseId : undefined} />
+  if (channels.isPending)
+    return (
+      <div>
+        {back}
+        <ListSkeleton variant={chat ? "chat" : "documents"} />
+      </div>
+    )
   const warning = (
     <div
       role="alert"
@@ -108,11 +139,15 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
     </div>
   )
   if (!channels.data || denied || accessLost(channels.error) || (client && mode === "notes"))
-    return <Card>{warning}</Card>
+    return (
+      <Card className="overflow-y-auto">
+        {back}
+        {warning}
+      </Card>
+    )
   const { clients, maxFileBytes } = channels.data
   const selected = clients.find((entry) => entry.id === clientId)
   const unavailable = !client && !!clientId && !selected
-  const chat = mode === "chat"
   const composer =
     selected?.active === false ? (
       <p className="p-4 text-sm text-muted-foreground">{t("readOnly")}</p>
@@ -127,37 +162,52 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
     <Card
       className={cn(
         "overflow-hidden p-0",
-        chat && "flex flex-col",
-        chat &&
-          !unavailable &&
-          (caseNumber
-            ? "min-h-[max(22rem,100dvh-var(--mobile-nav-height)-13rem)] md:min-h-[max(24rem,100dvh-12rem)] @min-[43rem]:min-h-[clamp(25rem,100dvh-8rem,64rem)]"
-            : "min-h-[clamp(24rem,65dvh,48rem)]"),
+        chat && "flex min-h-0 flex-1 flex-col max-md:rounded-none max-md:border-0 max-md:shadow-none",
       )}
       data-unsent={[...drafts].some(([id, value]) => id !== (clientId ?? "") && value) || undefined}
     >
       {channels.isError && warning}
       {channels.data.role === "lead" && <HistoryShare caseId={caseId} />}
-      <div className={chat ? "flex items-start gap-2 border-b p-3 sm:items-center sm:px-4" : undefined}>
+      <div
+        data-chat-header={chat || undefined}
+        className={
+          chat
+            ? "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 border-b p-2 md:flex md:gap-3 md:px-4 md:py-3"
+            : undefined
+        }
+      >
+        {back}
         <div
+          data-chat-details={chat || undefined}
           className={cn(
-            "flex min-w-0 flex-wrap items-center justify-between",
-            chat ? "flex-1 gap-2" : "gap-3 border-b p-3 sm:p-4",
+            "min-w-0 items-center justify-between",
+            chat ? "contents flex-1 gap-2 md:flex" : "flex flex-wrap gap-3 border-b p-3 sm:p-4",
           )}
         >
           <div className="min-w-0 space-y-0.5">
             {caseNumber && (
               <Link
+                data-chat-case
                 href={`/cases/${caseId}`}
                 aria-label={`${t("openCase")} № ${caseNumber}`}
-                className="flex min-h-6 items-center gap-1 font-heading text-lg font-semibold wrap-anywhere text-primary hover:underline"
+                title={`№ ${caseNumber}`}
+                prefetch={false}
+                className={cn(
+                  "flex items-center gap-1 font-heading text-lg leading-6 font-semibold text-primary hover:underline",
+                  embedded && "md:hidden",
+                )}
               >
-                № {caseNumber}
+                <span className="truncate">№ {caseNumber}</span>
                 <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
               </Link>
             )}
             {(!chat || client || clientId || !clients.length) && (
-              <p className="flex items-center gap-2 text-sm font-medium text-primary">
+              <p
+                className={cn(
+                  "flex items-center gap-2 text-sm font-medium text-primary",
+                  chat && "leading-4",
+                )}
+              >
                 {!chat && <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />}
                 {client ? t("lawyers") : clientId ? t("shared") : t("internal")}
               </p>
@@ -179,7 +229,14 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
             >
               <SelectTrigger
                 aria-label={t("dialog")}
-                className={chat ? "max-w-72 flex-1 basis-44 text-sm" : "sm:max-w-80"}
+                className={
+                  chat
+                    ? cn(
+                        "col-span-full row-start-2 text-sm md:max-w-72 md:flex-1 md:basis-44",
+                        searching && "max-md:hidden",
+                      )
+                    : "sm:max-w-80"
+                }
               >
                 <SelectValue />
               </SelectTrigger>
@@ -224,7 +281,14 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
           {t("unavailable")}
         </p>
       ) : (
-        <div key={clientId} className={chat ? "flex min-w-0 flex-1 flex-col" : "divide-y"}>
+        <div
+          key={clientId}
+          className={
+            chat
+              ? cn("flex min-h-0 min-w-0 flex-1 flex-col", searching && "max-md:[&>form]:hidden")
+              : "divide-y"
+          }
+        >
           {!chat && composer}
           <Feed scope={scope} onDenied={onDenied} query={query} search={search} />
           {chat && composer}

@@ -78,7 +78,7 @@ export async function getDeviceState(headers: Headers, userId: string): Promise<
   const session = await getSessionId(headers)
   if (!session) throw new HttpError(401, "unauthorized")
   await expireDevices(userId)
-  const [current, devices, [account], passkeys] = await Promise.all([
+  const [current, devices, [account]] = await Promise.all([
     getDevice(headers, userId, session),
     query<DeviceInfo & { mature: boolean }>(
       `SELECT id,label,fingerprint,signing_fingerprint AS "signingFingerprint",
@@ -86,25 +86,43 @@ export async function getDeviceState(headers: Headers, userId: string): Promise<
       FROM devices WHERE user_id=$1 AND ${active} ORDER BY approved_at`,
       [userId],
     ),
-    query<{ resetAt: Date | null; ready: boolean | null; strict: boolean; first: boolean }>(
+    query<{
+      resetAt: Date | null
+      ready: boolean | null
+      strict: boolean
+      first: boolean
+      passkey: boolean
+    }>(
       `SELECT u."strictMode" AS strict,r.user_id IS NULL AS first,
+       EXISTS (SELECT 1 FROM passkey WHERE "userId"=u.id) AS passkey,
        r.reset_at AS "resetAt",r.reset_at <= now() AS ready
        FROM "user" u LEFT JOIN device_recovery r ON r.user_id=u.id WHERE u.id=$1`,
       [userId],
     ),
-    query('SELECT 1 FROM passkey WHERE "userId"=$1 LIMIT 1', [userId]),
   ])
   if (!account) throw new HttpError(401, "unauthorized")
   return {
     userId,
-    current,
-    devices,
-    resetAt: account.resetAt?.toISOString() ?? null,
-    first: account.first,
-    strict: account.strict,
-    hasPasskey: !!passkeys.length,
-    canReset: account.ready === true,
-    canRemove: devices.some((device) => device.id === current && device.mature),
+    enrollment: current
+      ? {
+          status: "trusted",
+          id: current,
+          removal: devices.some((d) => d.id === current && d.mature) ? "available" : "cooldown",
+        }
+      : { status: account.first ? "initial" : "connect" },
+    devices: devices.map(({ id, label, fingerprint, signingFingerprint, approvedAt, lastSeenAt }) => ({
+      id,
+      label,
+      fingerprint,
+      signingFingerprint,
+      approvedAt,
+      lastSeenAt,
+    })),
+    reset: account.resetAt
+      ? { status: account.ready ? "ready" : "waiting", at: account.resetAt.toISOString() }
+      : { status: "none" },
+    recoveryMode: account.strict ? "strict" : "backup",
+    confirmation: account.passkey ? "passkey" : "password",
   }
 }
 

@@ -15,14 +15,13 @@ export type DeviceInfo = Pick<Enrollment, "id" | "fingerprint" | "label" | "sign
 }
 export type DeviceState = {
   userId: string
-  current: string | null
+  enrollment:
+    | { status: "initial" | "connect" }
+    | { status: "trusted"; id: string; removal: "available" | "cooldown" }
   devices: DeviceInfo[]
-  resetAt: string | null
-  first: boolean
-  strict: boolean
-  canRemove: boolean
-  canReset: boolean
-  hasPasskey: boolean
+  reset: { status: "none" } | { status: "waiting" | "ready"; at: string }
+  recoveryMode: "backup" | "strict"
+  confirmation: "passkey" | "password"
 }
 
 export async function checkedKey(publicKey: string, fingerprint?: string) {

@@ -76,7 +76,8 @@ export function OfflineSync() {
             if (!active) return
             if (!data) return failed()
             prepared = !!(window.PublicKeyCredential && window.indexedDB && window.BroadcastChannel)
-            reset()
+            if (prepared) void inspect(actor).catch(fail)
+            else unsupported()
           }
           registration.active?.postMessage("prepare-offline", [port2])
         })

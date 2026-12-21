@@ -25,6 +25,12 @@ async function createPolicies() {
 }
 
 let policies: ReturnType<typeof createPolicies> | undefined
+export async function authorizeRole(role: Role, action: Action) {
+  const enforcer = await (policies ??= createPolicies())
+  if (!(await enforcer.enforce(role, action))) throw new HttpError(403, "forbidden")
+  return role
+}
+
 export async function authorize(actor: Actor, caseId: string, action: Action, q = query): Promise<Role> {
   const [member] = await q<{ role: Role }>(
     `SELECT m.role FROM members m JOIN cases c ON c.id=m.case_id
@@ -33,7 +39,5 @@ export async function authorize(actor: Actor, caseId: string, action: Action, q 
     [actor.id, caseId, action],
   )
   if (!member) throw new HttpError(404, "not_found")
-  const enforcer = await (policies ??= createPolicies())
-  if (!(await enforcer.enforce(member.role, action))) throw new HttpError(403, "forbidden")
-  return member.role
+  return authorizeRole(member.role, action)
 }

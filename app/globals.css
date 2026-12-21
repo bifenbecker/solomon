@@ -82,6 +82,13 @@
     min-height: 100dvh;
   }
 
+  html[data-chat-view],
+  html[data-chat-view] body {
+    overflow: hidden;
+    overscroll-behavior: none;
+    scroll-padding: 0;
+  }
+
   h1,
   h2,
   h3 {
@@ -147,6 +154,100 @@
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@media screen {
+  [data-chat-view] [data-workspace] {
+    container: chat / size;
+    position: fixed;
+    inset-inline: 0;
+    top: var(--chat-top, 0px);
+    height: var(--chat-height, 100dvh);
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  [data-chat-view] [data-workspace] > aside {
+    height: 100%;
+  }
+
+  [data-chat-view] #main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  }
+
+  [data-chat-view] #main > :is(aside, output) {
+    margin-bottom: 0.25rem;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  @container chat (height < 34rem) {
+    [data-case-chat] > :is(header, a) {
+      display: none;
+    }
+
+    #main > div > h1 {
+      @apply sr-only;
+    }
+
+    [data-chat-case],
+    [data-case-chat] [data-chat-back] {
+      display: flex;
+    }
+  }
+
+  @container chat (height < 24rem) {
+    [data-case-chat] > nav {
+      display: none;
+    }
+
+    [data-chat-header],
+    [data-chat-details] {
+      display: flex;
+      padding-block: 0.125rem;
+    }
+
+    [data-chat-details] > button {
+      max-width: 55%;
+    }
+
+    [data-chat-details] p {
+      @apply sr-only;
+    }
+
+    [data-chat-view] search,
+    [data-chat-view] form {
+      padding-block: 0.25rem;
+    }
+  }
+
+  @media (width < 48rem) {
+    [data-chat-view] [data-workspace] {
+      flex-direction: column;
+    }
+
+    [data-chat-view] [data-mobile-nav] {
+      position: static;
+    }
+
+    [data-chat-view="list"] #main {
+      padding: 0.75rem;
+    }
+
+    [data-chat-view="thread"] [data-workspace] > :is(header, nav) {
+      display: none;
+    }
+
+    [data-chat-view="thread"] #main {
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      background: var(--card);
     }
   }
 }

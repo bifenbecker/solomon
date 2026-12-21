@@ -48,8 +48,8 @@
 }
 
 @media (width < 48rem) {
-  body:has([data-mobile-nav]) .app-toasts[data-sonner-toaster][data-y-position="bottom"] {
-    bottom: calc(var(--mobile-nav-height) + 0.75rem);
+  .app-toasts[data-sonner-toaster][data-y-position="top"] {
+    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
   }
 }
 
@@ -63,7 +63,7 @@
 
   .app-toasts .app-toast[data-mounted="false"],
   .app-toasts .app-toast[data-front="true"][data-removed="true"][data-swipe-out="false"] {
-    transform: translateY(8px);
+    transform: translateY(-8px);
   }
 
   [data-slot="skeleton"]::after {

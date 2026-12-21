@@ -1,18 +1,18 @@
 "use client"
 
-import { parsePhoneNumberFromString } from "libphonenumber-js/max"
 import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
-import { writeSession } from "@/shared/session"
+import { readSession, writeSession, type SessionState } from "@/shared/session"
 import { AppToaster } from "@/shared/ui/app-toaster"
 import { Button } from "@/shared/ui/button"
-import { Field, FieldError, Input, Label } from "@/shared/ui/field"
+import { Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui/field"
 import { authenticate } from "./passkey"
 import { PasswordInput } from "./password"
+import { formatPhone, phoneValue, resolvePhone } from "./phone"
 
 type Fields = {
   firstName: string
@@ -25,66 +25,41 @@ type Fields = {
 
 const trim = (value: string) => value.trim()
 
-function validPhone(raw: string) {
-  const parsed = parsePhoneNumberFromString(raw, { defaultCountry: "UA", extract: false })
-  return parsed?.isValid() && !parsed.ext
-}
-
-function formatPhone(input: HTMLInputElement, event: Event) {
-  const raw = input.value
-  if (!/^\+?[\d ()-]*$/.test(raw)) return
-  const pos = input.selectionStart ?? raw.length
-  const digits = raw.replace(/\D/g, "")
-  const plus = raw.startsWith("+")
-  const prefix = digits.startsWith("380") ? "380" : ""
-  if (plus && !prefix) return
-  const local = digits.slice(prefix.length)
-  const parts = local.match(
-    local.startsWith("0")
-      ? /^(\d{1,3})(\d{0,3})(\d{0,2})(\d{0,2})$/
-      : /^(\d{1,2})(\d{0,3})(\d{0,2})(\d{0,2})$/,
-  )
-  if (!parts && local) return
-  const value = (plus ? "+" : "") + [prefix, ...(parts?.slice(1) ?? [])].filter(Boolean).join(" ")
-  if (value === raw) return
-  let count = raw.slice(0, pos).replace(/[^\d+]/g, "").length
-  let caret = 0
-  while (count && caret < value.length) if (value[caret++] !== " ") count--
-  if (event instanceof InputEvent && event.inputType === "deleteContentForward" && value[caret] === " ")
-    caret++
-  input.value = value
-  input.setSelectionRange(caret, caret)
-}
-
 export function AuthForm({ registering, invited }: { registering: boolean; invited: boolean }) {
   const t = useTranslations("auth")
-  const [keyBusy, setKeyBusy] = useState(false)
+  const [action, setAction] = useState<"idle" | "passkey" | "login">("idle")
   const [error, setError] = useState("")
   const [offerLogin, setOfferLogin] = useState(false)
-  const [loginBusy, setLoginBusy] = useState(false)
   const [destination, setDestination] = useState("")
   const {
     register,
     handleSubmit,
     getValues,
+    setValue,
     clearErrors,
-    trigger,
     setError: setFieldError,
     formState: { errors, isSubmitting },
   } = useForm<Fields>({ reValidateMode: "onChange" })
-  const busy = keyBusy || loginBusy || isSubmitting || !!destination
+  const busy = action !== "idle" || isSubmitting || !!destination
   function report(message: string) {
     setError(message)
     toast.error(message, { id: "auth" })
   }
   async function enter(created: boolean) {
-    const session = await api<{ actor: unknown; deviceRequired?: boolean }>("/api/me")
-    if (!session.actor && !session.deviceRequired) {
+    const session = await api<SessionState>("/api/me")
+    if (session.status === "guest") {
       setOfferLogin(registering)
       report(t("cookies"))
       return
     }
-    const next = session.deviceRequired ? "/devices" : "/"
+    const next =
+      session.status === "device_required"
+        ? "/devices"
+        : readSession("solomon-invite")
+          ? "/invite"
+          : session.actor.lawyer
+            ? "/"
+            : "/cases"
     setDestination(next)
     toast.success(t(created ? "created" : "signedIn"), { id: "auth" })
     window.location.replace(next)
@@ -93,10 +68,16 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     setError("")
     toast.dismiss("auth")
     try {
+      const phone = await resolvePhone(values.phone)
+      if (phone === "badPhone" || phone === "ambiguousPhone") {
+        setFieldError("phone", { message: t(phone) }, { shouldFocus: true })
+        toast.error(t(phone), { id: "auth" })
+        return
+      }
       if (create) {
-        await post("/api/auth/register", { ...values, invited })
+        await post("/api/auth/register", { ...values, phone, invited })
         writeSession("solomon-new-account", "1")
-      } else await post("/api/auth/login", { phone: values.phone, password: values.password })
+      } else await post("/api/auth/login", { phone, password: values.password })
       await enter(create)
     } catch (reason) {
       const problem = reason instanceof ApiProblem ? reason : undefined
@@ -111,10 +92,9 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     }
   }
   async function loginExisting() {
-    setLoginBusy(true)
+    setAction("login")
     clearErrors()
     try {
-      if (!(await trigger("phone", { shouldFocus: true }))) return
       const values = getValues()
       if (!values.password) {
         setFieldError("password", { message: t("required") }, { shouldFocus: true })
@@ -122,7 +102,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
       }
       await submit(values, false)
     } finally {
-      setLoginBusy(false)
+      setAction("idle")
     }
   }
   const submitForm = handleSubmit(
@@ -134,14 +114,14 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   )
   async function signInWithKey() {
     setError("")
-    setKeyBusy(true)
+    setAction("passkey")
     try {
       await authenticate()
       await enter(false)
     } catch (reason) {
       report(reason instanceof ApiProblem && reason.detail ? reason.detail : t("keyError"))
     } finally {
-      setKeyBusy(false)
+      setAction("idle")
     }
   }
   return (
@@ -156,12 +136,12 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             disabled={busy}
             onClick={signInWithKey}
           >
-            {keyBusy ? (
+            {action === "passkey" ? (
               <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
             ) : (
               <Fingerprint aria-hidden="true" className="size-5" />
             )}
-            {t(keyBusy ? "working" : "keyLogin")}
+            {t(action === "passkey" ? "working" : "keyLogin")}
           </Button>
           <div className="my-5 flex items-center gap-3 text-sm text-muted-foreground before:flex-1 before:border-t after:flex-1 after:border-t">
             {t("or")}
@@ -171,6 +151,11 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
       <form
         method="post"
         className="space-y-4 [&_input]:transition-none"
+        onSubmitCapture={(event) => {
+          const phone = event.currentTarget.elements.namedItem("phone")
+          if (phone instanceof HTMLInputElement && phoneValue(phone.value) !== getValues("phone"))
+            setValue("phone", phone.value)
+        }}
         onSubmit={submitForm}
         noValidate
         aria-busy={busy}
@@ -203,22 +188,22 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
           <Label htmlFor="phone">{t("phone")}</Label>
           <Input
             {...register("phone", {
-              setValueAs: trim,
+              setValueAs: phoneValue,
               required: t("badPhone"),
-              pattern: { value: /^\+?[\d ()-]+$/, message: t("badPhone") },
-              maxLength: { value: 40, message: t("badPhone") },
-              validate: (value) => validPhone(value) || t("badPhone"),
             })}
+            onFocus={(event) => formatPhone(event.currentTarget)}
             onInput={(event) => formatPhone(event.currentTarget, event.nativeEvent)}
             required
             id="phone"
             type="tel"
+            inputMode="tel"
             maxLength={40}
             autoComplete={registering ? "tel" : "username"}
-            placeholder="067 123 45 67"
+            placeholder="+380 67 123 4567"
             aria-invalid={!!errors.phone}
-            aria-describedby={errors.phone ? "phone-error" : undefined}
+            aria-describedby={errors.phone ? "phone-error" : "phone-hint"}
           />
+          {!errors.phone && <FieldDescription id="phone-hint">{t("phoneHint")}</FieldDescription>}
           <FieldError id="phone-error">{errors.phone?.message}</FieldError>
         </Field>
         <Field>
@@ -285,7 +270,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         <FieldError>{error}</FieldError>
         {offerLogin && !destination && (
           <Button type="button" className="w-full" disabled={busy} onClick={loginExisting}>
-            {t(loginBusy ? "working" : "loginNow")}
+            {t(action === "login" ? "working" : "loginNow")}
           </Button>
         )}
         {destination && (

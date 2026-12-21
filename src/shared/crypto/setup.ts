@@ -50,10 +50,6 @@ export async function begin(userId: string, label: string): Promise<Draft> {
   }
 }
 
-export function newRecoveryCode() {
-  return Array.from({ length: 5 }, () => crypto.randomUUID().slice(0, 8)).join("-")
-}
-
 type Recovery = { publicKey: string; backup: string }
 type Replacement = { id: string; password: string }
 type Activation =

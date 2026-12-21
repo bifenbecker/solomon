@@ -3,9 +3,16 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
-COPY . .
+COPY tsconfig.json next.config.mjs postcss.config.mjs proxy.ts ./
+COPY scripts/setup.mjs ./scripts/
+COPY mcp/protocol.ts ./mcp/
+COPY public ./public
+COPY app ./app
+COPY src ./src
 RUN --mount=type=cache,target=/app/.next/cache \
     node scripts/setup.mjs && SOLOMON_STANDALONE=1 npm run build && rm -f .env .next/standalone/.env
+COPY db ./db
+COPY scripts ./scripts
 RUN node scripts/standalone.mjs
 
 FROM node:24-bookworm-slim

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileText, LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
@@ -22,7 +22,7 @@ function watchConnection(change: () => void) {
   }
 }
 
-export function Composer({
+export const Composer = memo(function Composer({
   scope,
   maxFileBytes,
   drafts,
@@ -114,7 +114,12 @@ export function Composer({
     <form
       onSubmit={submit}
       data-unsent={busy || !!text || !!file || undefined}
-      className={cn("space-y-2 bg-card", chat ? "p-2 sm:px-4 sm:py-3" : "p-3 sm:p-4")}
+      className={cn(
+        "space-y-2 bg-card",
+        chat
+          ? "max-h-[max(3.75rem,55%)] overflow-y-auto overscroll-contain p-2 md:px-4 md:py-3"
+          : "p-3 sm:p-4",
+      )}
     >
       {!online && (
         <output className="block text-sm text-muted-foreground">
@@ -142,7 +147,7 @@ export function Composer({
             onClick={() => {
               setFile(null)
               setError("")
-              if (chat) message.current?.focus()
+              if (chat) message.current?.focus({ preventScroll: true })
             }}
           >
             <X aria-hidden="true" />
@@ -191,10 +196,11 @@ export function Composer({
             rows={chat ? 1 : 3}
             className={
               chat
-                ? "field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl bg-muted/60 px-4 py-2.5 leading-5"
+                ? "field-sizing-content max-h-[min(9rem,20cqh)] min-h-11 flex-1 resize-none rounded-3xl bg-muted/60 px-4 py-2.5 leading-5"
                 : "min-h-24"
             }
             value={text}
+            enterKeyHint={chat ? "send" : undefined}
             onChange={(event) => edit(event.target.value)}
             maxLength={8000}
             autoComplete="off"
@@ -232,7 +238,11 @@ export function Composer({
         </Button>
       </div>
       {docs && <p className="text-sm text-muted-foreground">{limit}</p>}
-      {busy && <output className="block text-sm text-muted-foreground">{t("sending")}</output>}
+      {busy && (
+        <output className={chat ? "sr-only" : "block text-sm text-muted-foreground"}>
+          {t("sending")}
+        </output>
+      )}
       <FieldError>{error}</FieldError>
       {keys.isError && (
         <div className="flex flex-wrap items-center gap-2">
@@ -244,4 +254,4 @@ export function Composer({
       )}
     </form>
   )
-}
+})

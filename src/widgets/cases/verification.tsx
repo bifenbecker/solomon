@@ -149,8 +149,11 @@ function Verification({
   const ready = pair && pair.fingerprints.length > 0 && pair.leadFingerprints.length > 0
   const valid = ready && !local.isError && local.data && mine?.includes(local.data)
   const code = valid ? comparisonCode(pair) : undefined
-  const confirmed = lead ? pair?.leadConfirmed : pair?.confirmed
-  const approve = lead && pair?.confirmed && pair.leadConfirmed
+  const both = pair?.confirmation === "both"
+  const leadConfirmed = both || pair?.confirmation === "lead"
+  const requesterConfirmed = both || pair?.confirmation === "requester"
+  const confirmed = lead ? leadConfirmed : requesterConfirmed
+  const approve = lead && both
   const action = approve ? "approve" : "verify"
   const checkId = `${action}:${code}`
   const changed = pair && (pair.userId !== userId || pair.requestUpdatedAt !== requestUpdatedAt)
@@ -184,8 +187,8 @@ function Verification({
           )}
           <div className="space-y-2 text-sm" aria-live="polite">
             {[
-              { id: pair.leadId, name: pair.leadName, role: t("lead"), confirmed: pair.leadConfirmed },
-              { id: pair.userId, name: pair.name, role: t(pair.role), confirmed: pair.confirmed },
+              { id: pair.leadId, name: pair.leadName, role: t("lead"), confirmed: leadConfirmed },
+              { id: pair.userId, name: pair.name, role: t(pair.role), confirmed: requesterConfirmed },
             ].map((person) => (
               <p key={person.id} className="flex flex-wrap justify-between gap-x-3">
                 <strong className="wrap-anywhere">
@@ -223,9 +226,7 @@ function Verification({
                 : t("verification.checked")}
             </label>
           ) : confirmed && code ? (
-            <output className="text-sm">
-              {t(pair.confirmed && pair.leadConfirmed ? "pending" : "verification.wait")}
-            </output>
+            <output className="text-sm">{t(both ? "pending" : "verification.wait")}</output>
           ) : null}
           {change.isError && (
             <p role="alert" className="text-sm text-destructive">

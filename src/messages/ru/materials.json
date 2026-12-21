@@ -3,6 +3,8 @@
   "case": "Выберите дело",
   "cases": "К делам",
   "openCase": "Открыть дело",
+  "backToCase": "Назад к делу",
+  "backToChats": "Назад к чатам",
   "moreCases": "Ещё дела",
   "searchCases": "Номер дела или суд",
   "noMatches": "Совпадений нет",

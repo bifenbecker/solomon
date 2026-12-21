@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { ArrowUpRight, FolderOpen, MessagesSquare, Search } from "lucide-react"
 import { useTranslations } from "next-intl"
@@ -21,10 +21,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
-import { Materials } from "@/widgets/materials"
+import { ChatBack, Materials } from "@/widgets/materials"
+import { useChatViewport } from "@/widgets/shell"
 
 type Props = { mode: "chat" | "documents"; caseId?: string; clientId?: string }
 type Cases = { items: CaseItem[]; nextCursor: string | null }
+
+const desktop = typeof window !== "undefined" ? window.matchMedia("(min-width: 48rem)") : undefined
+
+function watchLayout(change: () => void) {
+  desktop?.addEventListener("change", change)
+  return () => desktop?.removeEventListener("change", change)
+}
 
 function ChatList({
   items,
@@ -38,9 +46,11 @@ function ChatList({
   const t = useTranslations("materials")
   const [query, setQuery] = useState("")
   const term = query.trim().toLowerCase()
-  const matches = items.filter(({ number, court }) => `${number} ${court}`.toLowerCase().includes(term))
+  const matches = term
+    ? items.filter(({ number, court }) => `${number} ${court}`.toLowerCase().includes(term))
+    : items
   return (
-    <Card className="relative hidden min-h-64 p-0 @min-[43rem]:block">
+    <Card className={cn("relative min-h-0 p-0", selectedId && "hidden md:block")}>
       <nav aria-label={t("title.chat")} className="absolute inset-0 flex flex-col">
         <div className="relative border-b p-3">
           <Search
@@ -51,14 +61,14 @@ function ChatList({
             type="search"
             autoComplete="off"
             spellCheck={false}
-            className="rounded-full bg-muted pl-9 text-sm"
+            className="rounded-full bg-muted pl-9"
             aria-label={t("searchCases")}
             placeholder={t("searchCases")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           {matches.map((item) => (
             <Link
               key={item.id}
@@ -100,6 +110,13 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
   const actor = useActor()
   const t = useTranslations("materials")
   const router = useRouter()
+  const chat = mode === "chat"
+  const listOnly = useSyncExternalStore(
+    watchLayout,
+    () => chat && !caseId && !desktop?.matches,
+    () => chat && !caseId,
+  )
+  useChatViewport(chat ? (caseId ? "thread" : "list") : undefined)
   const cases = useInfiniteQuery({
     queryKey: ["cases", "materials", actor.id],
     queryFn: ({ pageParam, signal }) =>
@@ -111,14 +128,13 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
     cases.isError && !cases.isFetchNextPageError
       ? []
       : (cases.data?.pages.flatMap((page) => page.items) ?? [])
-  const current = caseId ? items.find((entry) => entry.id === caseId) : items[0]
+  const current = caseId ? items.find((entry) => entry.id === caseId) : listOnly ? undefined : items[0]
   const linked = useQuery({
     queryKey: ["cases", "materials", actor.id, caseId],
     queryFn: ({ signal }) => api<CaseItem>(`/api/cases/${encodeURIComponent(caseId ?? "")}`, { signal }),
     enabled: !!caseId && !current && !cases.isPending,
   })
   const selected = current ?? (caseId && !linked.isError ? linked.data : undefined)
-  const chat = mode === "chat"
   const path = chat ? "/chats" : "/documents"
   const selectedId = selected?.id
   useEffect(() => {
@@ -126,6 +142,7 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
       router.replace(`${path}?caseId=${encodeURIComponent(selectedId)}`, { scroll: false })
   }, [router, caseId, path, selectedId])
   const choices = !current && selected ? [selected, ...items] : items
+  const pending = cases.isPending || (!current && caseId && linked.isPending)
   const more = cases.hasNextPage && (
     <Button
       variant="outline"
@@ -141,18 +158,19 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
     </Button>
   )
   return (
-    <div className="@container space-y-4">
-      <h1 className="text-2xl font-bold text-primary sm:text-3xl">{t(`title.${mode}`)}</h1>
-      {items.length > 0 && (
-        <div className={cn("flex flex-wrap items-center gap-2", chat && "@min-[43rem]:hidden")}>
+    <div className={chat ? "flex min-h-0 flex-1 flex-col gap-3" : "space-y-4"}>
+      <h1
+        className={cn("text-2xl font-bold text-primary sm:text-3xl", chat && caseId && "max-md:sr-only")}
+      >
+        {t(`title.${mode}`)}
+      </h1>
+      {!chat && items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
           <Select
             value={selected?.id ?? ""}
             onValueChange={(id) => router.push(`${path}?caseId=${encodeURIComponent(id)}`)}
           >
-            <SelectTrigger
-              aria-label={t("case")}
-              className={chat ? "flex-1 basis-44" : "min-w-0 flex-auto sm:max-w-md"}
-            >
+            <SelectTrigger aria-label={t("case")} className="min-w-0 flex-auto sm:max-w-md">
               <SelectValue placeholder={t("case")} />
             </SelectTrigger>
             <SelectContent>
@@ -180,16 +198,18 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
       )}
       <div
         className={cn(
-          chat &&
-            items.length > 0 &&
-            "grid gap-4 @min-[43rem]:grid-cols-[minmax(15rem,28%)_minmax(0,1fr)]",
+          chat && "grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden",
+          chat && items.length > 0 && "md:grid-cols-[minmax(14rem,28%)_minmax(0,1fr)] md:gap-4",
         )}
       >
         {chat && items.length > 0 && (
-          <ChatList key={actor.id} items={choices} selectedId={selectedId} more={more} />
+          <ChatList key={actor.id} items={choices} selectedId={caseId || selectedId} more={more} />
         )}
-        {cases.isPending || (!current && caseId && linked.isPending) ? (
-          <ListSkeleton variant={mode} />
+        {listOnly && items.length > 0 ? null : pending ? (
+          <div>
+            {chat && caseId && <ChatBack />}
+            <ListSkeleton variant={mode} />
+          </div>
         ) : selected ? (
           <Materials
             mode={mode}
@@ -198,7 +218,8 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
             initialClientId={clientId}
           />
         ) : (
-          <Card className="space-y-3">
+          <Card className="space-y-3 overflow-y-auto">
+            {chat && caseId && <ChatBack />}
             <p>{caseId || cases.isError ? t("loadError") : t("noCases")}</p>
             {cases.isError && (
               <Button variant="outline" onClick={() => void cases.refetch()}>

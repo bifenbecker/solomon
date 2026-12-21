@@ -2,6 +2,10 @@
 import { createContext, useContext } from "react"
 import type { Actor } from "@/server/access"
 export type { Actor }
+export type SessionState =
+  | { status: "guest"; actor: null }
+  | { status: "device_required"; actor: null }
+  | { status: "authenticated"; actor: Actor }
 
 type SessionKey = "solomon-invite" | "solomon-new-account"
 

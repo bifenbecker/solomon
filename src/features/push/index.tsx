@@ -1,12 +1,14 @@
 "use client"
 
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useId } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { BellOff, BellRing } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Button, Card, Skeleton } from "@/shared/ui"
+import { Switch } from "@/shared/ui/switch"
 
 const path = "/api/notifications/push"
 type Settings = {
@@ -16,13 +18,28 @@ type Settings = {
   quietStart: number
   quietEnd: number
 }
+type DeviceIssue = "ios" | "unsupported" | "denied" | "noWorker"
+type Device =
+  | { status: DeviceIssue }
+  | { status: "ready"; registration: ServiceWorkerRegistration; subscription: PushSubscription | null }
+type PushState = Settings & {
+  status: DeviceIssue | "unconfigured" | "on" | "off" | "reconnectPush" | "pushStale"
+}
 
 function applicationKey(value: string) {
   const key = atob(value.replace(/-/g, "+").replace(/_/g, "/"))
   return Uint8Array.from(key, (c) => c.charCodeAt(0))
 }
 
-async function status(locale: string) {
+function keyChanged(subscription: PushSubscription, publicKey: string) {
+  const raw = subscription.options.applicationServerKey
+  if (!raw) return false
+  const key = new Uint8Array(raw)
+  const expected = applicationKey(publicKey)
+  return key.length !== expected.length || expected.some((byte, i) => byte !== key[i])
+}
+
+async function device(): Promise<Device> {
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
@@ -30,50 +47,37 @@ async function status(locale: string) {
     ios &&
     !window.matchMedia("(display-mode: standalone)").matches &&
     !("standalone" in navigator && navigator.standalone)
-  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window
-  const [settings, registration] = await Promise.all([
-    api<Settings>(path),
-    supported ? navigator.serviceWorker.getRegistration() : undefined,
-  ])
-  const subscription =
-    registration && Notification.permission === "granted"
-      ? await registration.pushManager.getSubscription()
-      : null
-  const rawKey = subscription?.options.applicationServerKey
-  const currentKey = rawKey && new Uint8Array(rawKey)
-  const keyChanged = !!(
-    currentKey &&
-    settings.publicKey &&
-    !applicationKey(settings.publicKey).every((byte, i) => byte === currentKey[i])
-  )
-  let refreshFailed = false
-  if (
-    settings.endpoint &&
-    subscription &&
-    !keyChanged &&
-    (settings.locale !== locale || settings.endpoint !== subscription.endpoint)
-  ) {
+  if (install) return { status: "ios" }
+  if (!("serviceWorker" in navigator && "PushManager" in window && "Notification" in window))
+    return { status: "unsupported" }
+  if (Notification.permission === "denied") return { status: "denied" }
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (!registration?.pushManager) return { status: "noWorker" }
+    const subscription =
+      Notification.permission === "granted" ? await registration.pushManager.getSubscription() : null
+    return { status: "ready", registration, subscription }
+  } catch {
+    return { status: "noWorker" }
+  }
+}
+
+async function status(locale: string): Promise<PushState> {
+  const [settings, local] = await Promise.all([api<Settings>(path), device()])
+  if (local.status !== "ready") return { ...settings, status: local.status }
+  if (!settings.publicKey) return { ...settings, status: "unconfigured" }
+  if (!settings.endpoint) return { ...settings, status: "off" }
+  const { subscription } = local
+  if (!subscription || keyChanged(subscription, settings.publicKey))
+    return { ...settings, status: "reconnectPush" }
+  if (settings.locale !== locale || settings.endpoint !== subscription.endpoint) {
     try {
       await post(path, { ...subscription.toJSON(), locale, previousEndpoint: settings.endpoint })
-      settings.endpoint = subscription.endpoint
-      settings.locale = locale
     } catch {
-      refreshFailed = true
+      return { ...settings, status: "pushStale" }
     }
   }
-  const active = !keyChanged && subscription && settings.endpoint === subscription.endpoint
-  const denied = supported && Notification.permission === "denied"
-  return {
-    ...settings,
-    registration,
-    subscription,
-    install,
-    supported,
-    active,
-    denied,
-    keyChanged,
-    refreshFailed,
-  }
+  return { ...settings, endpoint: subscription.endpoint, locale, status: "on" }
 }
 
 const hour = (value: number) => `${String(value).padStart(2, "0")}:00`
@@ -81,14 +85,20 @@ const hour = (value: number) => `${String(value).padStart(2, "0")}:00`
 function usePushStatus(background = false) {
   const locale = useLocale()
   const actor = useActor()
-  return useQuery({
-    queryKey: ["push", actor.deviceId, locale],
+  const queryKey = ["push", actor.id, actor.deviceId, locale]
+  const push = useQuery({
+    queryKey,
     queryFn: () => status(locale),
-    enabled:
+    enabled: () =>
       !background || (typeof Notification !== "undefined" && Notification.permission === "granted"),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    notifyOnChangeProps: background ? [] : undefined,
+    refetchOnWindowFocus: (query) =>
+      typeof Notification !== "undefined" &&
+      (query.state.data?.status === "denied") !== (Notification.permission === "denied")
+        ? "always"
+        : true,
   })
+  return { push, queryKey, locale }
 }
 
 export function PushSync() {
@@ -98,26 +108,39 @@ export function PushSync() {
 
 export function PushSettings() {
   const t = useTranslations("calendar")
-  const locale = useLocale()
-  const push = usePushStatus()
+  const description = useId()
+  const cache = useQueryClient()
+  const { push, queryKey, locale } = usePushStatus()
   const change = useMutation({
-    mutationFn: async (permission: Promise<NotificationPermission> | null) => {
+    networkMode: "always",
+    mutationFn: async (action: "disable" | Promise<NotificationPermission>): Promise<PushState> => {
       const settings = push.data
       if (!settings) throw new Error("unavailable")
-      if (!permission) {
-        await api(path, { method: "DELETE" })
-        if (settings.endpoint === settings.subscription?.endpoint)
-          await settings.subscription?.unsubscribe()
-        return false
+      if (action === "disable") {
+        const [local] = await Promise.all([device(), api(path, { method: "DELETE" })])
+        if (local.status === "ready" && local.subscription?.endpoint === settings.endpoint)
+          await local.subscription.unsubscribe()
+        return {
+          ...settings,
+          endpoint: null,
+          locale: null,
+          status: local.status !== "ready" ? local.status : settings.publicKey ? "off" : "unconfigured",
+        }
       }
-      if (!settings.publicKey || !settings.registration) throw new Error("unavailable")
-      if ((await permission) !== "granted") throw new Error("permission")
-      // Reuse a browser registration left by a previous login with the same application key.
-      if (settings.keyChanged) await settings.subscription?.unsubscribe()
-      const existing = !settings.keyChanged && settings.subscription
+      const permission = await action
+      if (permission === "denied") return { ...settings, status: "denied" }
+      if (permission !== "granted") throw new Error("permission")
+      const local = await device()
+      if (!settings.publicKey || local.status !== "ready") throw new Error("unavailable")
+      let existing = local.subscription
+      if (existing && keyChanged(existing, settings.publicKey)) {
+        if (existing.endpoint !== settings.endpoint && !window.confirm(t("replacePush"))) return settings
+        await existing.unsubscribe()
+        existing = null
+      }
       const subscription =
         existing ||
-        (await settings.registration.pushManager.subscribe({
+        (await local.registration.pushManager.subscribe({
           applicationServerKey: applicationKey(settings.publicKey),
           userVisibleOnly: true,
         }))
@@ -127,24 +150,28 @@ export function PushSettings() {
         if (!existing) await subscription.unsubscribe()
         throw error
       }
-      return true
+      return { ...settings, endpoint: subscription.endpoint, locale, status: "on" }
     },
-    onSuccess: (enabled) => toast.success(t(enabled ? "pushEnabled" : "pushDisabled")),
-    onSettled: () => {
-      void push.refetch()
+    onSuccess: async (next, action) => {
+      await cache.cancelQueries({ queryKey })
+      cache.setQueryData(queryKey, next)
+      if (action === "disable" || next.status === "on")
+        toast.success(t(action === "disable" ? "pushDisabled" : "pushEnabled"))
+    },
+    onError: (error) => {
+      if (error.message !== "permission") void push.refetch()
     },
   })
   const state = push.data
   if (push.isPending)
     return (
       <Card className="space-y-4">
-        <Skeleton className="h-6 w-3/5" />
+        <Skeleton className="h-11 w-full" />
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-4/5" />
-        <Skeleton className="h-11 w-36" />
       </Card>
     )
-  if (!state || push.isError)
+  if (!state)
     return (
       <Card className="space-y-3">
         <h2>{t("push")}</h2>
@@ -154,67 +181,62 @@ export function PushSettings() {
         </Button>
       </Card>
     )
-  const problem = state.install
-    ? "ios"
-    : !state.supported
-      ? "unsupported"
-      : state.denied
-        ? "denied"
-        : !state.publicKey
-          ? "unconfigured"
-          : !state.registration
-            ? "noWorker"
-            : null
-  const disable = !!state.active || !!(state.endpoint && problem)
+  const problem = state.status === "on" || state.status === "off" ? null : state.status
+  const subscribed = !!state.endpoint
+  const enable = () =>
+    change.mutate(
+      Notification.permission === "granted"
+        ? Promise.resolve(Notification.permission)
+        : Notification.requestPermission(),
+    )
   return (
     <Card className="space-y-3">
-      <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
-        {state.active ? (
-          <BellRing className="size-5" aria-hidden="true" />
-        ) : (
-          <BellOff className="size-5" aria-hidden="true" />
-        )}
-        {t("push")}
-      </h2>
-      <p className="text-sm text-muted-foreground">{t("pushHelp")}</p>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-xl">
+          {subscribed ? (
+            <BellRing className="size-5 shrink-0 text-success" aria-hidden="true" />
+          ) : (
+            <BellOff className="size-5 shrink-0" aria-hidden="true" />
+          )}
+          {t("push")}
+        </h2>
+        <Switch
+          checked={subscribed}
+          aria-label={t("push")}
+          aria-describedby={description}
+          aria-busy={change.isPending}
+          disabled={change.isPending || (!subscribed && !!problem)}
+          onClick={() => (subscribed ? change.mutate("disable") : enable())}
+        />
+      </div>
+      <div id={description} className="space-y-2 text-sm">
+        {problem && <output className="block font-medium text-warning">{t(problem)}</output>}
+        <p className="text-muted-foreground">{t("pushHelp")}</p>
+      </div>
       {state.quietStart !== state.quietEnd && (
         <p className="text-sm text-muted-foreground">
           {t("quiet", { start: hour(state.quietStart), end: hour(state.quietEnd) })}
         </p>
       )}
-      {problem && <output className="block text-sm">{t(problem)}</output>}
-      {!problem && state.endpoint && (!state.active || state.refreshFailed) && (
-        <output className="block text-sm text-warning">{t("pushStale")}</output>
+      {push.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("loadError")}
+        </p>
       )}
-      {change.isError &&
-        (change.error.message !== "permission" ||
-          (!problem && Notification.permission === "default")) && (
-          <p role="alert" className="text-sm text-destructive">
-            {problemDetail(
-              change.error,
-              t(change.error.message === "permission" ? "permission" : "pushError"),
-            )}
-          </p>
-        )}
-      {(!problem || disable) && (
-        <Button
-          variant={disable ? "outline" : "default"}
-          disabled={change.isPending || push.isFetching}
-          onClick={() => change.mutate(disable ? null : Notification.requestPermission())}
-        >
-          {t(disable ? "disablePush" : "enablePush")}
+      {change.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {problemDetail(
+            change.error,
+            t(change.error.message === "permission" ? "permission" : "pushError"),
+          )}
+        </p>
+      )}
+      {problem === "reconnectPush" && (
+        <Button variant="outline" disabled={change.isPending} onClick={enable}>
+          {t("enablePush")}
         </Button>
       )}
-      {!disable && state.endpoint && (
-        <Button
-          variant="ghost"
-          disabled={change.isPending || push.isFetching}
-          onClick={() => change.mutate(null)}
-        >
-          {t("disablePush")}
-        </Button>
-      )}
-      {(problem === "noWorker" || problem === "denied" || state.refreshFailed) && (
+      {(problem === "noWorker" || problem === "denied" || problem === "pushStale" || push.isError) && (
         <Button
           variant="ghost"
           disabled={change.isPending || push.isFetching}
