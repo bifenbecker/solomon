@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
-import { route } from "@/server/http"
+import { publicRoute } from "@/server/http"
 
-export const GET = route(async () => {
+export const GET = publicRoute(async () => {
   const wasm = await readFile(
     join(process.cwd(), "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"),
   )

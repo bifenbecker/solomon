@@ -122,9 +122,9 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
         <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
         <div className="flex gap-2">
           <Button aria-label={t("code")} title={t("code")} variant="outline" size="icon" asChild>
-            <Link href="/invite">
+            <a href="/invite">
               <MailPlus />
-            </Link>
+            </a>
           </Button>
           {actor.lawyer && (
             <Button asChild className="max-sm:px-3">
@@ -259,9 +259,11 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
           ) : (
             scope === "active" && (
               <Button variant="outline" asChild>
-                <Link href={actor.lawyer ? "/cases/new" : "/invite"}>
-                  {t(actor.lawyer ? "add" : "code")}
-                </Link>
+                {actor.lawyer ? (
+                  <Link href="/cases/new">{t("add")}</Link>
+                ) : (
+                  <a href="/invite">{t("code")}</a>
+                )}
               </Button>
             )
           )}

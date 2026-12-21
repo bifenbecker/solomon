@@ -3,7 +3,7 @@
 import { useState } from "react"
 import dynamic from "next/dynamic"
 import { useLocale, useTranslations } from "next-intl"
-import { Check, Copy, Link2, UserPlus } from "lucide-react"
+import { Check, Copy, Link2, Share2, UserPlus } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { post } from "@/shared/api"
@@ -55,6 +55,13 @@ export function InviteMember({ caseId }: { caseId: string }) {
       toast.error(t("copyError"))
     }
   }
+  async function share() {
+    try {
+      await navigator.share({ title: t("invitation"), url: link })
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) toast.error(t("shareFailed"))
+    }
+  }
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <DialogTrigger asChild>
@@ -72,7 +79,13 @@ export function InviteMember({ caseId }: { caseId: string }) {
           <>
             <div className="flex flex-col items-center gap-2 text-center">
               <p className="font-semibold text-primary">{t(role)}</p>
-              <QR value={link} marginSize={4} size={188} title={t("inviteLink")} />
+              <QR
+                value={link}
+                marginSize={4}
+                size={212}
+                className="max-w-full"
+                title={t("inviteLink")}
+              />
               <p className="text-sm text-muted-foreground">
                 {t("expires", {
                   date: new Date(invite.data.expiresAt).toLocaleString(locale, {
@@ -85,8 +98,8 @@ export function InviteMember({ caseId }: { caseId: string }) {
             </div>
             {(
               [
-                ["inviteLink", link],
                 ["code", invite.data.code],
+                ["inviteLink", link],
               ] as const
             ).map(([label, value]) => (
               <div key={label} className="space-y-2">
@@ -96,6 +109,11 @@ export function InviteMember({ caseId }: { caseId: string }) {
                 <div className="flex gap-2">
                   <Input
                     id={label}
+                    className={
+                      label === "code"
+                        ? "text-center font-mono text-lg font-semibold tracking-wider md:text-lg"
+                        : undefined
+                    }
                     readOnly
                     value={value}
                     onFocus={(event) => event.currentTarget.select()}
@@ -111,6 +129,12 @@ export function InviteMember({ caseId }: { caseId: string }) {
                 </div>
               </div>
             ))}
+            {typeof navigator.share === "function" && (
+              <Button onClick={share}>
+                <Share2 />
+                {t("shareInvite")}
+              </Button>
+            )}
           </>
         ) : (
           <>

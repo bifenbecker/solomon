@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto"
+import { createHash, createHmac, randomBytes } from "node:crypto"
 import { z } from "zod"
 import type { Actor } from "../access.ts"
+import { config } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { lockCase } from "./lock.ts"
@@ -18,8 +19,9 @@ type Preview = {
 
 function digest(code: unknown) {
   const clean = z.string().max(128).parse(code).replace(/[\s-]/g, "").toUpperCase()
-  if (!/^[0-9A-F]{32}$/.test(clean)) throw new HttpError(404, "invalid_invite")
-  return createHash("sha256").update(clean).digest("hex")
+  if (/^[0-9A-F]{32}$/.test(clean)) return createHash("sha256").update(clean).digest("hex")
+  if (!/^[A-HJ-NP-Z2-9]{10}$/.test(clean)) throw new HttpError(404, "invalid_invite")
+  return createHmac("sha256", config.authSecret).update(`invite:${clean}`).digest("hex")
 }
 
 export async function createInvite(actor: Actor, data: unknown) {
@@ -27,10 +29,11 @@ export async function createInvite(actor: Actor, data: unknown) {
   return transaction(async (q) => {
     await lockCase(q, actor, caseId, "manage")
     await q("DELETE FROM case_invites WHERE case_id=$1 AND expires_at <= clock_timestamp()", [caseId])
-    const code = randomBytes(16)
-      .toString("hex")
-      .toUpperCase()
-      .replace(/(.{4})(?=.)/g, "$1-")
+    const token = Array.from(
+      randomBytes(10),
+      (byte) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[byte & 31],
+    ).join("")
+    const code = `${token.slice(0, 5)}-${token.slice(5)}`
     const [row] = await q<{ expiresAt: Date }>(
       `INSERT INTO case_invites (digest,case_id,issuer_id,role)
        SELECT $1,$2,$3,$4 WHERE (SELECT count(*) FROM case_invites WHERE case_id=$2) < 100
@@ -113,7 +116,8 @@ export async function acceptInvite(actor: Actor, data: unknown) {
 export async function listInvites(actor: Actor) {
   const items = await query<{ caseId: string; incoming: boolean }>(
     `SELECT r.case_id AS "caseId", r.number, r.lead_name AS "leadName",
-       r.user_id AS "userId", u.name, r.role, r.status, r.user_id<>$1 AS incoming
+       r.user_id AS "userId", u.name, r.role, r.status, r.user_id<>$1 AS incoming,
+       to_json(r.updated_at) AS "requestUpdatedAt"
      FROM case_requests r JOIN "user" u ON u.id=r.user_id
      WHERE r.user_id=$1 OR (r.status='pending' AND EXISTS (
        SELECT 1 FROM members m JOIN cases c ON c.id=m.case_id

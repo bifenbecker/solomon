@@ -3,14 +3,43 @@ import { useState } from "react"
 import Link from "next/link"
 import { useLocale, useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
-import { Bell, Languages, LogOut, MonitorSmartphone } from "lucide-react"
+import { Bell, Download, Languages, LogOut, MonitorSmartphone } from "lucide-react"
 import { toast } from "sonner"
 import { AuthSettings } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
 import { OfflineSettings } from "@/features/offline"
+import { installApp, useInstallation } from "@/features/offline/installer"
 import { PushSettings } from "@/features/push"
 import { useActor } from "@/shared/session"
 import { Button, Card } from "@/shared/ui"
+
+function InstallSettings() {
+  const t = useTranslations("common")
+  const installation = useInstallation()
+  if (!installation || installation === "installed") return null
+  return (
+    <Card className="space-y-3">
+      <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
+        <Download className="size-5" aria-hidden="true" />
+        {t("installTitle")}
+      </h2>
+      {installation === "manual" ? (
+        <div className="space-y-2 text-sm text-muted-foreground">
+          <p>{t("installAndroid")}</p>
+          <p>{t("installIos")}</p>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          disabled={installation === "prompting"}
+          onClick={() => installApp().catch(() => toast.error(t("installError")))}
+        >
+          {t("installApp")}
+        </Button>
+      )}
+    </Card>
+  )
+}
 
 export function Settings() {
   const actor = useActor()
@@ -65,6 +94,7 @@ export function Settings() {
           </Button>
         </div>
       </Card>
+      <InstallSettings />
       <AuthSettings />
       <PushSettings />
       <OfflineSettings />

@@ -4,7 +4,7 @@ import { Scanner, setZXingModuleOverrides } from "@yudiel/react-qr-scanner"
 
 setZXingModuleOverrides({ locateFile: () => "/api/devices/reader" })
 
-export default function DeviceScanner({
+export default function QrScanner({
   onScan,
   onError,
 }: {

@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
-import { Fingerprint, KeyRound, UserRound } from "lucide-react"
+import { KeyRound, UserRound } from "lucide-react"
 import { toast } from "sonner"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
@@ -12,29 +12,10 @@ import { Badge, Button, Card } from "@/shared/ui"
 import type { CaseItem, Member } from "@/entities/case"
 import { CaseConfirmation, InviteMember, useInvalidation } from "@/features/cases"
 import { CaseLoading, LoadError } from "./common"
+import { Fingerprints, VerifyRequest } from "./verification"
 
-type Action = "approve" | "reject" | "revoke" | "transfer" | "leave"
+type Action = "reject" | "revoke" | "transfer" | "leave"
 type Command = { action: Action; member: Member }
-
-function Fingerprints({ member }: { member: Member }) {
-  const t = useTranslations("cases")
-  return (
-    <div className="space-y-2">
-      {member.fingerprints.length ? (
-        member.fingerprints.map((value) => (
-          <code className="block rounded-lg bg-muted p-3 text-sm break-all select-all" key={value}>
-            {value
-              .toUpperCase()
-              .match(/.{1,4}/g)
-              ?.join(" ")}
-          </code>
-        ))
-      ) : (
-        <p className="text-sm text-warning">{t("noKeys")}</p>
-      )}
-    </div>
-  )
-}
 
 async function shareParties(caseId: string) {
   const path = `/api/cases/${caseId}`
@@ -51,7 +32,6 @@ export function CaseMembers({ item }: { item: CaseItem }) {
   const router = useRouter()
   const refresh = useInvalidation()
   const [dialog, setDialog] = useState<Command>()
-  const [verified, setVerified] = useState(false)
   const lead = item.role === "lead"
   const path = `/api/cases/${item.id}/members`
   const members = useQuery({
@@ -76,12 +56,10 @@ export function CaseMembers({ item }: { item: CaseItem }) {
           role: member.role,
           requestUpdatedAt: member.requestUpdatedAt,
         }),
-        fingerprints: action === "approve" ? member.fingerprints : undefined,
       }),
-    onSuccess(_, { action, member }) {
+    onSuccess(_, { action }) {
       setDialog(undefined)
       toast.success(t(`success.${action}`))
-      if (action === "approve" && member.role === "lawyer" && item.parties) share.mutate()
       if (action === "leave") router.replace("/cases")
       void refresh("members", "cases", "materials", "calendar")
     },
@@ -90,7 +68,6 @@ export function CaseMembers({ item }: { item: CaseItem }) {
     },
   })
   function open(action: Action, member: Member) {
-    setVerified(false)
     change.reset()
     setDialog({ action, member })
   }
@@ -121,7 +98,7 @@ export function CaseMembers({ item }: { item: CaseItem }) {
               <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">
                 {t("keys")}
               </summary>
-              <Fingerprints member={member} />
+              <Fingerprints values={member.fingerprints} />
             </details>
           </div>
         </div>
@@ -129,10 +106,18 @@ export function CaseMembers({ item }: { item: CaseItem }) {
           <div className="flex flex-wrap gap-2">
             {member.status === "pending" ? (
               <>
-                <Button size="sm" onClick={() => open("approve", member)}>
-                  <Fingerprint />
-                  {t("review")}
-                </Button>
+                {member.requestUpdatedAt && (
+                  <VerifyRequest
+                    key={member.requestUpdatedAt}
+                    caseId={item.id}
+                    number={item.number}
+                    userId={member.userId}
+                    requestUpdatedAt={member.requestUpdatedAt}
+                    onApproved={() => {
+                      if (member.role === "lawyer" && item.parties) share.mutate()
+                    }}
+                  />
+                )}
                 <Button size="sm" variant="outline" onClick={() => open("reject", member)}>
                   {t("action.reject")}
                 </Button>
@@ -212,31 +197,12 @@ export function CaseMembers({ item }: { item: CaseItem }) {
             role: t(dialog.member.role),
           })}
           busy={change.isPending}
-          disabled={
-            change.error?.message === "request_changed" ||
-            (dialog.action === "approve" &&
-              (!verified || !dialog.member.fingerprints.length || change.isError))
-          }
-          destructive={dialog.action !== "approve" && dialog.action !== "transfer"}
+          disabled={change.error?.message === "request_changed"}
+          destructive={dialog.action !== "transfer"}
           error={change.isError ? problemDetail(change.error, t("actionError")) : undefined}
           onClose={() => setDialog(undefined)}
           onConfirm={() => change.mutate(dialog)}
-        >
-          {dialog.action === "approve" && (
-            <>
-              <Fingerprints member={dialog.member} />
-              <label className="flex min-h-11 items-start gap-3 text-sm">
-                <input
-                  type="checkbox"
-                  className="size-5 shrink-0 accent-primary"
-                  checked={verified}
-                  onChange={(event) => setVerified(event.target.checked)}
-                />
-                {t("verified")}
-              </label>
-            </>
-          )}
-        </CaseConfirmation>
+        />
       )}
     </div>
   )

@@ -29,7 +29,7 @@ import {
   Label,
 } from "@/shared/ui"
 
-const Scanner = dynamic(() => import("./scanner"), { ssr: false })
+const Scanner = dynamic(() => import("@/shared/ui/qr-scanner"), { ssr: false })
 type Confirmation =
   | { kind: "remove"; device: DeviceInfo }
   | { kind: "recoverAndRevoke"; device: DeviceInfo }
