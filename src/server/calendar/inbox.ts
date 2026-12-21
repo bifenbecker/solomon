@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { authorize, type Actor } from "../access.ts"
 import { query } from "../db.ts"
+import { describeNotice, type Notice } from "./notice.ts"
 
 const page = z.object({
   cursor: z.string().min(1).max(128).optional(),
@@ -8,10 +9,10 @@ const page = z.object({
   unread: z.literal("1").optional(),
 })
 
-export async function listNotifications(actor: Actor, params: URLSearchParams) {
+export async function listNotifications(actor: Actor, params: URLSearchParams, locale: "uk" | "ru") {
   const { cursor, limit, unread } = page.parse(Object.fromEntries(params))
   const [items, [count]] = await Promise.all([
-    query<{ id: string; caseId: string | null; href: string }>(
+    query<Notice & { id: string; caseId: string | null }>(
       `SELECT id,kind,urgent,created_at AS "createdAt",read_at AS "readAt",
          (SELECT detail FROM notifications WHERE id=n.id) AS detail,
          CASE WHEN kind='revoked' THEN NULL ELSE case_id END AS "caseId",
@@ -38,7 +39,11 @@ export async function listNotifications(actor: Actor, params: URLSearchParams) {
   for (const item of items) {
     if (!/^\/(?!\/)/.test(item.href) || /[\\\s]/.test(item.href)) item.href = "/"
   }
-  return { items, unread: count.unread, nextCursor: more ? items.at(-1)?.id : null }
+  return {
+    items: items.map((item) => ({ ...item, ...describeNotice(item, locale) })),
+    unread: count.unread,
+    nextCursor: more ? items.at(-1)?.id : null,
+  }
 }
 
 export async function markRead(actor: Actor, data: unknown) {

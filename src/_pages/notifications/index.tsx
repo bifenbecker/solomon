@@ -53,15 +53,13 @@ const icons = {
 }
 type Notice = {
   id: string
-  kind: string
-  detail: string | null
+  label: keyof typeof icons
+  title: string
   href: string
   urgent: boolean
   createdAt: string
   readAt: string | null
-  startsAt: string | null
   minutesBefore: number | null
-  eventKind: "hearing" | "deadline" | "personal" | null
 }
 type Inbox = { items: Notice[]; nextCursor: string | null; unread: number }
 
@@ -75,7 +73,7 @@ export function NotificationsPage() {
   const list = useRef<HTMLUListElement>(null)
   const pendingFocus = useRef<{ button: HTMLButtonElement; index: number } | null>(null)
   const inbox = useInfiniteQuery({
-    queryKey: ["notifications", actor.id, "inbox", unread],
+    queryKey: ["notifications", actor.id, "inbox", locale, unread],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams()
@@ -177,16 +175,7 @@ export function NotificationsPage() {
           ) : (
             <ul ref={list} className="divide-y">
               {items.map((item) => {
-                const label =
-                  item.kind === "message" && item.href.startsWith("/documents?")
-                    ? "document"
-                    : (item.detail ?? item.kind)
-                const kind = Object.hasOwn(icons, label) ? (label as keyof typeof icons) : "other"
-                const Icon = icons[kind]
-                const title =
-                  item.eventKind && item.startsAt
-                    ? `${t(item.eventKind)} · ${formatter.format(new Date(item.startsAt))}`
-                    : t(`notice.${kind}`)
+                const Icon = icons[item.label] ?? Bell
                 const createdAt = formatter.format(new Date(item.createdAt))
                 const NoticeLink = item.href === "/devices" ? "a" : Link
                 return (
@@ -206,7 +195,7 @@ export function NotificationsPage() {
                         <p
                           className={`wrap-anywhere ${item.readAt ? "text-foreground" : "font-semibold text-primary"}`}
                         >
-                          {title}
+                          {item.title}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <time className="text-sm text-muted-foreground" dateTime={item.createdAt}>
@@ -224,7 +213,7 @@ export function NotificationsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`${t("markRead")}: ${title}, ${createdAt}`}
+                        aria-label={`${t("markRead")}: ${item.title}, ${createdAt}`}
                         disabled={mark.isPending}
                         onClick={(event) => markRead(event.currentTarget, item.id)}
                       >
