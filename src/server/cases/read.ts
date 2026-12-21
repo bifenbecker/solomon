@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { CaseItem } from "../../entities/case/index.ts"
 import { authorize, type Actor } from "../access.ts"
-import { config } from "../config.ts"
+import { getConfig } from "../config.ts"
 import { query } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { collectionRoles } from "./scope.ts"
@@ -94,7 +94,7 @@ export async function listCases(actor: Actor, params: URLSearchParams) {
   const scope = {
     active: "c.deleted_at IS NULL AND c.archived_at IS NULL",
     archive: "c.deleted_at IS NULL AND c.archived_at IS NOT NULL",
-    trash: `m.role='lead' AND c.deleted_at > now() - interval '1 day' * ${config.trashDays}`,
+    trash: `m.role='lead' AND c.deleted_at > now() - interval '1 day' * ${getConfig().trashDays}`,
   }
   const roles = await collectionRoles(actor, p.scope === "trash" ? "manage" : "read")
   const where = [scope[p.scope], `m.role=ANY(${bind(roles)}::text[])`]

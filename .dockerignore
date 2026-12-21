@@ -16,4 +16,5 @@ mcp/*
 !tsconfig.json
 !next.config.mjs
 !proxy.ts
+!instrumentation.ts
 !postcss.config.mjs

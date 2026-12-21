@@ -5,7 +5,7 @@ import type { Actor } from "../access.ts"
 import { unsubscribe } from "../calendar/subscriptions.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
-import { auth, getSessionId, verifyConfirmation } from "./index.ts"
+import { getAuth, getSessionId, verifyConfirmation } from "./index.ts"
 import { limit } from "./limits.ts"
 
 const name = z
@@ -79,7 +79,7 @@ function success(result: Response, error: string) {
 export async function register(headers: Headers, data: unknown) {
   const input = registration.parse(data)
   await limit(`register:${input.phone}`, 5)
-  const result = await auth.api.signUpEmail({
+  const result = await getAuth().api.signUpEmail({
     headers,
     asResponse: true,
     body: {
@@ -97,7 +97,7 @@ export async function register(headers: Headers, data: unknown) {
 export async function login(headers: Headers, data: unknown) {
   const input = credentials.parse(data)
   await limit(`login:${input.phone}`, 10)
-  const result = await auth.api.signInEmail({
+  const result = await getAuth().api.signInEmail({
     headers,
     asResponse: true,
     body: { email: `${input.phone.slice(1)}@phone.invalid`, password: input.password },
@@ -107,11 +107,11 @@ export async function login(headers: Headers, data: unknown) {
 
 export async function logout(headers: Headers, actor: Actor | null) {
   if (actor) await unsubscribe(actor, await getSessionId(headers))
-  return success(await auth.api.signOut({ headers, asResponse: true }), "logout_failed")
+  return success(await getAuth().api.signOut({ headers, asResponse: true }), "logout_failed")
 }
 
 export async function loginOptions(headers: Headers) {
-  const result = await auth.api.generatePasskeyAuthenticationOptions({ headers, asResponse: true })
+  const result = await getAuth().api.generatePasskeyAuthenticationOptions({ headers, asResponse: true })
   if (!result.ok) throw new HttpError(400, "invalid_passkey")
   return result
 }
@@ -119,13 +119,14 @@ export async function loginOptions(headers: Headers) {
 export async function loginWithKey(headers: Headers, data: unknown) {
   const body = z.strictObject({ response: assertion }).parse(data)
   return success(
-    await auth.api.verifyPasskeyAuthentication({ headers, body, asResponse: true }),
+    await getAuth().api.verifyPasskeyAuthentication({ headers, body, asResponse: true }),
     "invalid_passkey",
   )
 }
 
 export async function confirmWithKey(headers: Headers, data: unknown) {
   const input = z.strictObject({ response: assertion, purpose }).parse(data)
+  const auth = getAuth()
   const current = await auth.api.getSession({ headers })
   if (!current) throw new HttpError(401, "unauthorized")
   const result = await auth.api.verifyPasskeyAuthentication({
@@ -163,7 +164,7 @@ export async function manage(
   if (!sessionId) throw new HttpError(401, "unauthorized")
   if (action === "save-key") {
     const body = z.strictObject({ name, response: attestation }).parse(data)
-    const result = await auth.api.verifyPasskeyRegistration({ headers, body, asResponse: true })
+    const result = await getAuth().api.verifyPasskeyRegistration({ headers, body, asResponse: true })
     if (!result.ok && (await passkeys(user.id)).length >= 10) throw new HttpError(409, "key_limit")
     return success(result, "invalid_passkey")
   }
@@ -175,11 +176,12 @@ export async function manage(
     throw new HttpError(400, "confirmation_failed")
   if (action === "add-key") {
     if ((await passkeys(user.id)).length >= 10) throw new HttpError(409, "key_limit")
-    const { headers: responseHeaders, response } = await auth.api.generatePasskeyRegistrationOptions({
-      headers,
-      query: { context: sessionId, name: user.name },
-      returnHeaders: true,
-    })
+    const { headers: responseHeaders, response } =
+      await getAuth().api.generatePasskeyRegistrationOptions({
+        headers,
+        query: { context: sessionId, name: user.name },
+        returnHeaders: true,
+      })
     return Response.json(
       { ...response, user: { ...response.user, name: user.name, displayName: user.name } },
       { headers: responseHeaders },

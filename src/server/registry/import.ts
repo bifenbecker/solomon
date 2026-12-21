@@ -1,7 +1,8 @@
 import type { PoolClient } from "pg"
-import { pool, query } from "../db.ts"
+import { getConfig } from "../config.ts"
+import { getPool, query } from "../db.ts"
 import { numberKey, syncTracked } from "./match.ts"
-import { decisions, dsa, ImportFailure, registryConfig, type Source } from "./source.ts"
+import { decisions, dsa, ImportFailure, type Source } from "./source.ts"
 import { ingest, type Tracked } from "./stream.ts"
 
 const staging = {
@@ -259,7 +260,8 @@ async function run(client: PoolClient) {
 }
 
 export async function runImport(): Promise<void> {
-  const client = await pool.connect()
+  const { registry } = getConfig()
+  const client = await getPool().connect()
   let locked = false
   try {
     const result = await client.query<{ locked: boolean }>(
@@ -268,7 +270,7 @@ export async function runImport(): Promise<void> {
         OR phase NOT IN ('idle','failed')
         OR checked_at<=now()-make_interval(mins=>CASE WHEN phase='failed'
           OR EXISTS(SELECT FROM registry_tracking WHERE cardinality(history_years)<2) THEN $1::int ELSE $2::int END)`,
-      [registryConfig.REGISTRY_COOLDOWN_MINUTES, registryConfig.REGISTRY_INTERVAL_MINUTES],
+      [registry.cooldownMinutes, registry.intervalMinutes],
     )
     locked = result.rows[0]?.locked ?? false
     if (!locked) return

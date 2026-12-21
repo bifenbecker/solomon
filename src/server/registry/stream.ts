@@ -3,7 +3,8 @@ import { crc32 } from "node:zlib"
 import { parse } from "csv-parse"
 import unzipper, { type Entry } from "unzipper"
 import { numberKey } from "./match.ts"
-import { ImportFailure, registryConfig, request, type Source } from "./source.ts"
+import { getConfig } from "../config.ts"
+import { ImportFailure, request, type Source } from "./source.ts"
 
 const headers = {
   hearings: "date judges case court_name court_room case_involved case_description",
@@ -74,9 +75,10 @@ export async function ingest(
   tracked?: Tracked,
   replay = false,
 ) {
-  const signal = AbortSignal.timeout(registryConfig.REGISTRY_TIMEOUT_MINUTES * 60000)
+  const { registry } = getConfig()
+  const signal = AbortSignal.timeout(registry.timeoutMs)
   const reader = await request(source.url, signal)
-  const limit = registryConfig.REGISTRY_EXPANDED_MB * 1048576
+  const limit = registry.expandedBytes
   let downloaded = 0,
     expanded = 0,
     rows = 0,

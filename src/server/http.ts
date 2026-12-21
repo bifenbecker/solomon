@@ -1,6 +1,6 @@
 import { type NextRequest } from "next/server"
 import { ZodError } from "zod"
-import { config } from "./config.ts"
+import { getConfig } from "./config.ts"
 import { HttpError } from "./errors.ts"
 import { problem } from "./problem.ts"
 import { requireActor } from "./session.ts"
@@ -35,7 +35,7 @@ type Handler = (req: NextRequest, params: Params) => Promise<unknown>
 export function publicRoute(handler: Handler) {
   return async (req: NextRequest, context: { params: Promise<Params> }) => {
     try {
-      if (!["GET", "HEAD"].includes(req.method) && req.headers.get("origin") !== config.origin) {
+      if (!["GET", "HEAD"].includes(req.method) && req.headers.get("origin") !== getConfig().origin) {
         throw new HttpError(403, "origin")
       }
       const result = await handler(req, await context.params)

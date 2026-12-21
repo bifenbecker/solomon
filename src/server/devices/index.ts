@@ -1,21 +1,21 @@
 import { createHash, randomBytes } from "node:crypto"
 import { getSessionId } from "../auth/index.ts"
-import { config } from "../config.ts"
+import { getConfig } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { authorize, type Actor } from "../access.ts"
 import type { DeviceInfo, DeviceState, Recipient } from "../../shared/crypto/profile.ts"
 
-const secure = config.origin.startsWith("https:")
+const secure = () => getConfig().origin.startsWith("https:")
 const digest = (value: string) => createHash("sha256").update(value).digest("hex")
 const cookie = (userId: string) =>
-  `${secure ? "__Host-" : ""}solomon-device-${digest(userId).slice(0, 24)}`
+  `${secure() ? "__Host-" : ""}solomon-device-${digest(userId).slice(0, 24)}`
 
 export function issueToken(userId: string) {
   const token = randomBytes(32).toString("base64url")
   return {
     hash: digest(token),
-    cookie: `${cookie(userId)}=${token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
+    cookie: `${cookie(userId)}=${token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure() ? "; Secure" : ""}`,
   }
 }
 

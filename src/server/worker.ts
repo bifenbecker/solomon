@@ -1,9 +1,12 @@
 import { PgBoss } from "pg-boss"
-import { config } from "./config.ts"
-import { pool, query } from "./db.ts"
+import { getConfig, getVapidPrivateKey } from "./config.ts"
+import { getPool, query } from "./db.ts"
 import { runImport } from "./registry/index.ts"
 import { runReminders } from "./calendar/index.ts"
 import { purgeObjects } from "./materials/storage.ts"
+
+const config = getConfig()
+getVapidPrivateKey()
 
 async function cleanup() {
   await query("DELETE FROM cases WHERE deleted_at <= now() - make_interval(days=>$1)", [
@@ -43,7 +46,7 @@ for (const [name, handler, cron, expireInSeconds] of [
 console.info("Solomon worker ready")
 async function stop() {
   await boss.stop({ graceful: true, timeout: 15000 })
-  await pool.end()
+  await getPool().end()
 }
 process.once("SIGTERM", stop)
 process.once("SIGINT", stop)

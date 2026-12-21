@@ -2,7 +2,7 @@ import { z } from "zod"
 import { recordId } from "../../shared/record-id.ts"
 import { limit } from "../auth/limits.ts"
 import { authorize, type Actor } from "../access.ts"
-import { config } from "../config.ts"
+import { getConfig } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { body } from "../http.ts"
@@ -77,7 +77,7 @@ export async function channels(actor: Actor, input: unknown) {
       ORDER BY active.user_id IS NULL,u.name,u.id`,
             [caseId],
           )
-    return { role, clients, maxFileBytes: config.maxFileBytes }
+    return { role, clients, maxFileBytes: getConfig().maxFileBytes }
   })
 }
 
@@ -180,6 +180,7 @@ async function payload(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("multipart/form-data")) {
     return { data: envelope.parse(await body(req)), bytes: null }
   }
+  const config = getConfig()
   const length = Number(req.headers.get("content-length"))
   if (!length || length > config.maxFileBytes + 2 * 1024 * 1024) throw new HttpError(413, "too_large")
   const form = await req.formData()
@@ -264,6 +265,7 @@ async function audience(q: typeof query, actor: Actor, data: Envelope, sharing: 
 }
 
 export async function save(actor: Actor, req: Request, sharing = false) {
+  const config = getConfig()
   await limit(`materials:${actor.id}`, config.materialsPerWindow)
   const { data, bytes } = await payload(req)
   if (!sharing && (!data.nonce || data.id !== recordId(actor.id, "material", data.nonce)))

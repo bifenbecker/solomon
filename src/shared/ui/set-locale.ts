@@ -1,7 +1,7 @@
 "use server"
 
 import { cookies } from "next/headers"
-import { config } from "@/server/config"
+import { getConfig } from "@/server/config"
 
 export async function setLocale(locale: "uk" | "ru") {
   if (locale !== "uk" && locale !== "ru") throw new Error("invalid_locale")
@@ -10,6 +10,6 @@ export async function setLocale(locale: "uk" | "ru") {
     path: "/",
     maxAge: 31536000,
     sameSite: "lax",
-    secure: config.origin.startsWith("https:"),
+    secure: getConfig().origin.startsWith("https:"),
   })
 }

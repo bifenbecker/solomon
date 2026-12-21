@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto"
 import { z } from "zod"
 import type { Actor } from "../access.ts"
-import { config } from "../config.ts"
+import { getAuthSecret } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { lockCase } from "./lock.ts"
@@ -21,7 +21,7 @@ function digest(code: unknown) {
   const clean = z.string().max(128).parse(code).replace(/[\s-]/g, "").toUpperCase()
   if (/^[0-9A-F]{32}$/.test(clean)) return createHash("sha256").update(clean).digest("hex")
   if (!/^[A-HJ-NP-Z2-9]{10}$/.test(clean)) throw new HttpError(404, "invalid_invite")
-  return createHmac("sha256", config.authSecret).update(`invite:${clean}`).digest("hex")
+  return createHmac("sha256", getAuthSecret()).update(`invite:${clean}`).digest("hex")
 }
 
 export async function createInvite(actor: Actor, data: unknown) {

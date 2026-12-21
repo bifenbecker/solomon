@@ -1,7 +1,7 @@
 import pg from "pg"
 import { HttpError } from "./errors.ts"
 import { z } from "zod"
-import { config } from "./config.ts"
+import { getConfig } from "./config.ts"
 import { query } from "./db.ts"
 import { requireActor } from "./session.ts"
 import type { Actor } from "./access.ts"
@@ -29,7 +29,7 @@ let listener: pg.Client | undefined
 
 async function listen() {
   if (listener) return
-  const client = new pg.Client({ connectionString: config.databaseUrl, keepAlive: true })
+  const client = new pg.Client({ connectionString: getConfig().databaseUrl, keepAlive: true })
   listener = client
   function disconnect() {
     if (listener !== client) return

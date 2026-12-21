@@ -1,78 +1,89 @@
 import { randomUUID } from "node:crypto"
 import { passkey } from "@better-auth/passkey"
 import { betterAuth } from "better-auth"
-import { config } from "../config.ts"
-import { pool, query } from "../db.ts"
+import { getAuthSecret, getConfig } from "../config.ts"
+import { getPool, query } from "../db.ts"
 import { limit } from "./limits.ts"
 
-const origin = new URL(config.origin)
+function createAuth() {
+  const config = getConfig()
+  const origin = new URL(config.origin)
 
-export const auth = betterAuth({
-  appName: "СОЛОМОН",
-  database: pool,
-  baseURL: config.origin,
-  trustedOrigins: [config.origin],
-  secret: config.authSecret,
-  logger: { disabled: true },
-  advanced: {
-    database: { generateId: () => randomUUID() },
-    cookiePrefix: "solomon",
-    useSecureCookies: origin.protocol === "https:",
-    defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
-  },
-  emailAndPassword: {
-    enabled: true,
-    minPasswordLength: 12,
-    maxPasswordLength: 128,
-  },
-  user: {
-    additionalFields: {
-      phoneNumber: { type: "string", required: true, returned: false, unique: true },
-      lawyer: { type: "boolean", required: true },
-      strictMode: { type: "boolean", required: true },
+  return betterAuth({
+    appName: "СОЛОМОН",
+    database: getPool(),
+    baseURL: config.origin,
+    trustedOrigins: [config.origin],
+    secret: getAuthSecret(),
+    logger: { disabled: true },
+    advanced: {
+      database: { generateId: () => randomUUID() },
+      cookiePrefix: "solomon",
+      useSecureCookies: origin.protocol === "https:",
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
     },
-  },
-  session: { expiresIn: 14 * 86400, disableSessionRefresh: true, freshAge: 0 },
-  databaseHooks: {
-    session: {
-      create: {
-        async after(session, ctx) {
-          if (!ctx?.headers) return
-          const { getDevice } = await import("../devices/index.ts")
-          await getDevice(ctx.headers, session.userId, session.id)
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+    },
+    user: {
+      additionalFields: {
+        phoneNumber: { type: "string", required: true, returned: false, unique: true },
+        lawyer: { type: "boolean", required: true },
+        strictMode: { type: "boolean", required: true },
+      },
+    },
+    session: { expiresIn: 14 * 86400, disableSessionRefresh: true, freshAge: 0 },
+    databaseHooks: {
+      session: {
+        create: {
+          async after(session, ctx) {
+            if (!ctx?.headers) return
+            const { getDevice } = await import("../devices/index.ts")
+            await getDevice(ctx.headers, session.userId, session.id)
+          },
         },
       },
     },
-  },
-  plugins: [
-    passkey({
-      rpID: origin.hostname,
-      rpName: "СОЛОМОН",
-      origin: origin.origin,
-      authenticatorSelection: { residentKey: "required", userVerification: "required" },
-      registration: {
-        afterVerification({ context, ctx }) {
-          if (!context || context !== ctx.context.session?.session.id) throw new Error("session_changed")
+    plugins: [
+      passkey({
+        rpID: origin.hostname,
+        rpName: "СОЛОМОН",
+        origin: origin.origin,
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        registration: {
+          afterVerification({ context, ctx }) {
+            if (!context || context !== ctx.context.session?.session.id)
+              throw new Error("session_changed")
+          },
         },
-      },
-    }),
-  ],
-})
+      }),
+    ],
+  })
+}
+
+let auth: ReturnType<typeof createAuth> | undefined
+
+export function getAuth() {
+  return (auth ??= createAuth())
+}
 
 export async function getUser(
   headers: Headers,
 ): Promise<{ id: string; name: string; lawyer: boolean; sessionId: string } | null> {
-  const session = await auth.api.getSession({ headers })
+  const session = await getAuth().api.getSession({ headers })
   if (!session) return null
   const { id, name, lawyer } = session.user
   return { id, name, lawyer, sessionId: session.session.id }
 }
 
 export async function getSessionId(headers: Headers): Promise<string | null> {
-  return (await auth.api.getSession({ headers }))?.session.id ?? null
+  return (await getAuth().api.getSession({ headers }))?.session.id ?? null
 }
 
 export async function verifyConfirmation(headers: Headers, password: string, purpose: string) {
+  const auth = getAuth()
   const current = await auth.api.getSession({ headers })
   if (!current || !password || password.length > 128) return false
   await limit(`confirm:${current.user.id}`, 12)
