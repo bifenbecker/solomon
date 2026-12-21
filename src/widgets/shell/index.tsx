@@ -111,9 +111,7 @@ function Links({
       </DestinationLink>
     )
     return layout === "panel" ? (
-      <SheetClose asChild key={key}>
-        {link}
-      </SheetClose>
+      <SheetClose key={key} nativeButton={false} role={undefined} render={link} />
     ) : (
       link
     )
@@ -131,27 +129,20 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
     : more
   return (
     <Sheet>
-      <SheetTrigger asChild>
-        {tablet ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="self-center lg:hidden"
-            aria-label={t("expand")}
-          >
-            <PanelLeftOpen className="size-5" aria-hidden="true" />
-          </Button>
-        ) : (
-          <button
-            type="button"
-            className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}
-          >
-            <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
-            {t("more")}
-          </button>
-        )}
-      </SheetTrigger>
+      {tablet ? (
+        <SheetTrigger
+          render={<Button variant="ghost" size="icon" />}
+          className="self-center lg:hidden"
+          aria-label={t("expand")}
+        >
+          <PanelLeftOpen className="size-5" aria-hidden="true" />
+        </SheetTrigger>
+      ) : (
+        <SheetTrigger className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}>
+          <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
+          {t("more")}
+        </SheetTrigger>
+      )}
       <SheetContent
         side={tablet ? "left" : "bottom"}
         aria-describedby={undefined}

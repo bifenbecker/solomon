@@ -263,9 +263,7 @@ export function GrantForm() {
             />
           </Field>
           <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">{t("close")}</Button>
-            </DialogClose>
+            <DialogClose render={<Button variant="outline" />}>{t("close")}</DialogClose>
             <Button
               onClick={async () => {
                 try {

@@ -159,11 +159,11 @@ type Props = {
   event?: CalendarEvent
   title?: string
   caseId?: string
-  restoreFocus: (changed: boolean) => void
+  finalFocus: (changed: boolean) => HTMLElement | null
   onClose: (date?: Date) => void
 }
 
-export function EventDialog({ date, event, title, caseId, restoreFocus, onClose }: Props) {
+export function EventDialog({ date, event, title, caseId, finalFocus, onClose }: Props) {
   const actor = useActor()
   const t = useTranslations("calendar")
   const shell = useTranslations("shell")
@@ -280,13 +280,7 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
         if (!busy && !open) onClose()
       }}
     >
-      <DialogContent
-        showCloseButton={!locked}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault()
-          restoreFocus(changed.current)
-        }}
-      >
+      <DialogContent showCloseButton={!locked} finalFocus={() => finalFocus(changed.current)}>
         <DialogHeader>
           <DialogTitle>{t(locked ? "personal" : event ? "edit" : "add")}</DialogTitle>
           <DialogDescription>

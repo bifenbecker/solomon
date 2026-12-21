@@ -43,10 +43,8 @@ function Management({ item }: { item: CaseItem }) {
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger asChild>
-          <Button variant="outline" size="icon" aria-label={t("manage")}>
-            <Ellipsis />
-          </Button>
+        <DialogTrigger render={<Button variant="outline" size="icon" />} aria-label={t("manage")}>
+          <Ellipsis />
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>

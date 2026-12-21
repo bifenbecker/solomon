@@ -64,11 +64,9 @@ export function InviteMember({ caseId }: { caseId: string }) {
   }
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
-      <DialogTrigger asChild>
-        <Button>
-          <UserPlus />
-          {t("invite")}
-        </Button>
+      <DialogTrigger render={<Button />}>
+        <UserPlus />
+        {t("invite")}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>

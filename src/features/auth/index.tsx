@@ -195,10 +195,8 @@ export function AuthSettings() {
               {hasKeys && <p className="text-sm text-muted-foreground">{t("verifyKey")}</p>}
               <FieldError>{error}</FieldError>
               <DialogFooter>
-                <DialogClose asChild>
-                  <Button disabled={busy} type="button" variant="outline">
-                    {t("cancel")}
-                  </Button>
+                <DialogClose disabled={busy} render={<Button variant="outline" />}>
+                  {t("cancel")}
                 </DialogClose>
                 <Button
                   disabled={busy}
