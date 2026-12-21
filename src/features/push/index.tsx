@@ -20,12 +20,13 @@ type Settings = {
   quietStart: number
   quietEnd: number
 }
-type DeviceIssue = "ios" | "unsupported" | "denied" | "noWorker" | "pushService"
+type DeviceIssue = "ios" | "unsupported" | "denied" | "noWorker" | "pushService" | "pushBlocked"
 type Device =
   | { status: DeviceIssue }
   | { status: "ready"; registration: ServiceWorkerRegistration; subscription: PushSubscription | null }
 type PushState = Settings & {
   status: DeviceIssue | "unconfigured" | "on" | "off" | "reconnectPush" | "pushStale"
+  registration?: ServiceWorkerRegistration
 }
 
 async function bounded<T>(operation: Promise<T>, ms = 10000): Promise<T> {
@@ -39,15 +40,6 @@ async function bounded<T>(operation: Promise<T>, ms = 10000): Promise<T> {
     ])
   } finally {
     window.clearTimeout(timer)
-  }
-}
-
-async function permission() {
-  if (Notification.permission === "granted") return "granted"
-  try {
-    return await bounded(Notification.requestPermission(), 30000)
-  } catch {
-    throw new Error("permission")
   }
 }
 
@@ -73,6 +65,17 @@ function keyChanged(subscription: PushSubscription, publicKey: string) {
   return key.length !== expected.length || expected.some((byte, i) => byte !== key[i])
 }
 
+function pushFailure(error: unknown) {
+  if (Notification.permission === "denied") return "denied"
+  if (Notification.permission === "default") return "permission"
+  if (
+    error instanceof Error &&
+    (error.name === "NotAllowedError" || /permission denied/i.test(error.message))
+  )
+    return "pushBlocked"
+  return "pushService"
+}
+
 async function device(): Promise<Device> {
   const ios =
     /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -93,8 +96,10 @@ async function device(): Promise<Device> {
         ? await bounded(registration.pushManager.getSubscription())
         : null
     return { status: "ready", registration, subscription }
-  } catch {
-    return { status: "pushService" }
+  } catch (error) {
+    const reason = pushFailure(error)
+    if (reason === "permission") return { status: "ready", registration, subscription: null }
+    return { status: reason }
   }
 }
 
@@ -105,19 +110,46 @@ async function status(): Promise<PushState> {
   ])
   if (local.status !== "ready") return { ...settings, status: local.status }
   if (!settings.publicKey) return { ...settings, status: "unconfigured" }
-  if (!settings.endpoint) return { ...settings, status: "off" }
-  const { subscription } = local
+  const { registration, subscription } = local
+  if (!settings.endpoint) return { ...settings, registration, status: "off" }
   if (!subscription || keyChanged(subscription, settings.publicKey))
-    return { ...settings, status: "reconnectPush" }
+    return { ...settings, registration, status: "reconnectPush" }
   const locale = browserLocale()
   if (settings.locale !== locale || settings.endpoint !== subscription.endpoint) {
     try {
       await saveSubscription(subscription, locale, settings.endpoint)
     } catch {
-      return { ...settings, status: "pushStale" }
+      return { ...settings, registration, status: "pushStale" }
     }
   }
-  return { ...settings, endpoint: subscription.endpoint, locale, status: "on" }
+  return { ...settings, registration, endpoint: subscription.endpoint, locale, status: "on" }
+}
+
+async function connect(settings: PushState, confirmReplacement: () => boolean) {
+  const { registration, publicKey } = settings
+  if (!registration?.active) throw new Error("noWorker")
+  if (!publicKey) throw new Error("unconfigured")
+  const manager = registration.pushManager
+  const options = { applicationServerKey: applicationKey(publicKey), userVisibleOnly: true }
+  const subscribe = () =>
+    bounded(manager.subscribe(options), Notification.permission === "default" ? 30000 : 15000)
+  try {
+    try {
+      return await subscribe()
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "InvalidStateError")) throw error
+    }
+    return await serialized(async () => {
+      const existing = await bounded(manager.getSubscription())
+      if (!existing) return subscribe()
+      if (!keyChanged(existing, publicKey)) return existing
+      if (existing.endpoint !== settings.endpoint && !confirmReplacement()) return null
+      if (!(await bounded(existing.unsubscribe()))) throw new Error("pushService")
+      return subscribe()
+    })
+  } catch (error) {
+    throw new Error(pushFailure(error))
+  }
 }
 
 let pending = Promise.resolve()
@@ -166,7 +198,7 @@ export function PushSettings() {
   const { push, queryKey, locale } = usePushStatus()
   const change = useMutation({
     networkMode: "always",
-    mutationFn: async (action: "disable" | Promise<NotificationPermission>): Promise<PushState> => {
+    mutationFn: async (action: "disable" | Promise<PushSubscription | null>): Promise<PushState> => {
       const settings = push.data
       if (!settings) throw new Error("unavailable")
       if (action === "disable") {
@@ -176,42 +208,13 @@ export function PushSettings() {
             ...settings,
             endpoint: null,
             locale: null,
-            status: settings.publicKey ? "off" : "unconfigured",
+            status: settings.registration ? "off" : settings.status,
           }
         })
       }
-      const permission = await action
-      if (permission === "denied") return { ...settings, status: "denied" }
-      if (permission !== "granted") throw new Error("permission")
+      const subscription = await action
+      if (!subscription) return settings
       return serialized(async (): Promise<PushState> => {
-        const local = await device()
-        if (local.status !== "ready") throw new Error(local.status)
-        if (!settings.publicKey) throw new Error("unconfigured")
-        let existing = local.subscription
-        if (existing && keyChanged(existing, settings.publicKey)) {
-          if (existing.endpoint !== settings.endpoint && !window.confirm(t("replacePush")))
-            return settings
-          if (!(await bounded(existing.unsubscribe()))) throw new Error("pushService")
-          existing = null
-        }
-        let subscription = existing
-        if (!subscription) {
-          try {
-            subscription = await bounded(
-              local.registration.pushManager.subscribe({
-                applicationServerKey: applicationKey(settings.publicKey),
-                userVisibleOnly: true,
-              }),
-              15000,
-            )
-          } catch (error) {
-            throw new Error(
-              error instanceof DOMException && error.name === "NotAllowedError"
-                ? "denied"
-                : "pushService",
-            )
-          }
-        }
         const language = browserLocale()
         await saveSubscription(subscription, language)
         return { ...settings, endpoint: subscription.endpoint, locale: language, status: "on" }
@@ -222,10 +225,16 @@ export function PushSettings() {
       cache.setQueryData(queryKey, next)
       if (next.status === "on" && (next.locale !== locale || next.locale !== browserLocale()))
         await cache.invalidateQueries({ queryKey: queryKey.slice(0, -1) })
+      if (action === "disable" && !next.registration) void push.refetch()
       if (action === "disable" || next.status === "on")
         toast.success(t(action === "disable" ? "pushDisabled" : "pushEnabled"))
     },
     onError: (error) => {
+      if (error.message === "denied") {
+        cache.setQueryData<PushState>(queryKey, (current) =>
+          current ? { ...current, status: "denied", registration: undefined } : current,
+        )
+      }
       if (error.message !== "permission" && error.message !== "pushService") void push.refetch()
     },
   })
@@ -250,7 +259,7 @@ export function PushSettings() {
     )
   const problem = state.status === "on" || state.status === "off" ? null : state.status
   const subscribed = !!state.endpoint
-  const enable = () => change.mutate(permission())
+  const enable = () => change.mutate(connect(state, () => window.confirm(t("replacePush"))))
   const reason = change.error?.message
   return (
     <Card className="space-y-3">
@@ -277,6 +286,20 @@ export function PushSettings() {
           <output className="block">
             {t(subscribed && change.variables === "disable" ? "pushDisabling" : "pushConnecting")}
           </output>
+        ) : change.isError && reason !== "denied" && reason !== problem ? (
+          <p role="alert" className="font-medium text-destructive">
+            {problemDetail(
+              change.error,
+              t(
+                reason === "permission" ||
+                  reason === "pushService" ||
+                  reason === "pushBlocked" ||
+                  reason === "noWorker"
+                  ? reason
+                  : "pushError",
+              ),
+            )}
+          </p>
         ) : (
           problem && <output className="block font-medium text-warning">{t(problem)}</output>
         )}
@@ -292,21 +315,6 @@ export function PushSettings() {
           {t("loadError")}
         </p>
       )}
-      {change.isError && reason !== problem && (
-        <p role="alert" className="text-sm text-destructive">
-          {problemDetail(
-            change.error,
-            t(
-              reason === "permission" ||
-                reason === "pushService" ||
-                reason === "denied" ||
-                reason === "noWorker"
-                ? reason
-                : "pushError",
-            ),
-          )}
-        </p>
-      )}
       {problem === "reconnectPush" && (
         <Button variant="outline" disabled={change.isPending} onClick={enable}>
           {t("enablePush")}
@@ -314,6 +322,7 @@ export function PushSettings() {
       )}
       {(problem === "noWorker" ||
         problem === "pushService" ||
+        problem === "pushBlocked" ||
         problem === "denied" ||
         problem === "pushStale" ||
         push.isError) && (

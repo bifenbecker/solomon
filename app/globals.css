@@ -138,26 +138,6 @@
     color: var(--accent-foreground);
   }
 
-  @media (width < 48rem) {
-    html:has([data-mobile-nav]) {
-      scroll-padding-bottom: calc(var(--mobile-nav-height) + 1rem);
-    }
-  }
-
-  @media (width < 48rem) and (pointer: coarse) {
-    body:has(
-        main
-          :is(
-            input:not([type="checkbox"], [type="radio"], [type="file"]),
-            textarea,
-            [contenteditable="true"]
-          ):focus
-      )
-      [data-mobile-nav] {
-      display: none !important;
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -241,19 +221,26 @@
   }
 
   @media (width < 48rem) {
-    [data-chat-view] [data-workspace] {
+    [data-workspace] {
+      display: flex;
       flex-direction: column;
+      height: 100dvh;
+      overflow: hidden;
     }
 
-    [data-chat-view] [data-mobile-nav] {
-      position: static;
+    html:not([data-chat-view]) [data-workspace-scroll] {
+      display: block;
+      flex: 1;
+      overflow-y: auto;
+      scroll-padding-block: 1rem;
     }
 
     [data-chat-view="list"] #main {
       padding: 0.75rem;
     }
 
-    [data-chat-view="thread"] [data-workspace] > :is(header, nav) {
+    [data-chat-view="thread"] [data-workspace-scroll] > header,
+    [data-chat-view="thread"] [data-mobile-nav] {
       display: none;
     }
 
