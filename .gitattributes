@@ -1,2 +1,3 @@
 # Keep the new migration byte-identical across checkouts. Older migrations have stored digests.
 db/13-notifications.sql text eol=lf
+deploy/*.sh text eol=lf

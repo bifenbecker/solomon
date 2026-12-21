@@ -1,0 +1,126 @@
+name: Deploy Solomon
+
+on:
+  push:
+    tags: ["**"]
+
+permissions: {}
+
+concurrency:
+  group: solomon-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  publish:
+    if: github.repository == 'bifenbecker/solomon' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require a protected tag on main
+        id: source
+        shell: bash
+        run: |
+          if [[ $GITHUB_REF_PROTECTED != true ]]; then
+            echo "::error::Configure a tag ruleset before publishing releases."
+            exit 1
+          fi
+          revision=$(git rev-parse --verify "${GITHUB_SHA}^{commit}")
+          [[ $(git rev-parse HEAD) == "$revision" ]]
+          [[ $(git rev-parse --verify "${GITHUB_REF}^{commit}") == "$revision" ]]
+          git merge-base --is-ancestor "$revision" refs/remotes/origin/main
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check release sources
+        shell: bash
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+
+      - name: Build and publish the runtime image
+        id: image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.source.outputs.revision }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          tags=(--tag "$image:sha-$REVISION")
+          if [[ $GITHUB_REF_NAME =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && $GITHUB_REF_NAME != sha-* ]]; then
+            tags+=(--tag "$image:$GITHUB_REF_NAME")
+          fi
+          docker buildx build --platform linux/amd64 --push "${tags[@]}" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --metadata-file "$RUNNER_TEMP/image.json" .
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Published \`$image@$digest\` for \`$REVISION\`" >> "$GITHUB_STEP_SUMMARY"
+
+  attest:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ needs.publish.outputs.digest }}
+
+  deploy:
+    needs: [publish, attest]
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Activate the published digest over SSH
+        shell: bash
+        env:
+          REVISION: ${{ needs.publish.outputs.revision }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          [[ $REVISION =~ ^[0-9a-f]{40}$ && $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && -n $SSH_KEY && -n $KNOWN_HOSTS ]]
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          unset SSH_KEY
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          printf '%s %s\n' "$REVISION" "$DIGEST" | ssh -T -F /dev/null \
+            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "solomon-cd@$HOST"
+          echo "Deployed \`$REVISION\` (\`$DIGEST\`)" >> "$GITHUB_STEP_SUMMARY"
