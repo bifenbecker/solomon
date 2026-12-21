@@ -6,6 +6,7 @@ import { BellOff, BellRing } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post, problemDetail } from "@/shared/api"
+import { browserLocale } from "@/shared/locale"
 import { useActor } from "@/shared/session"
 import { Button, Card, Skeleton } from "@/shared/ui"
 import { Switch } from "@/shared/ui/switch"
@@ -62,7 +63,7 @@ async function device(): Promise<Device> {
   }
 }
 
-async function status(locale: string): Promise<PushState> {
+async function status(): Promise<PushState> {
   const [settings, local] = await Promise.all([api<Settings>(path), device()])
   if (local.status !== "ready") return { ...settings, status: local.status }
   if (!settings.publicKey) return { ...settings, status: "unconfigured" }
@@ -70,6 +71,7 @@ async function status(locale: string): Promise<PushState> {
   const { subscription } = local
   if (!subscription || keyChanged(subscription, settings.publicKey))
     return { ...settings, status: "reconnectPush" }
+  const locale = browserLocale()
   if (settings.locale !== locale || settings.endpoint !== subscription.endpoint) {
     try {
       await post(path, { ...subscription.toJSON(), locale, previousEndpoint: settings.endpoint })
@@ -80,6 +82,17 @@ async function status(locale: string): Promise<PushState> {
   return { ...settings, endpoint: subscription.endpoint, locale, status: "on" }
 }
 
+let pending = Promise.resolve()
+function syncStatus() {
+  if (navigator.locks) return navigator.locks.request("solomon:push-sync", status)
+  const result = pending.then(status)
+  pending = result.then(
+    () => {},
+    () => {},
+  )
+  return result
+}
+
 const hour = (value: number) => `${String(value).padStart(2, "0")}:00`
 
 function usePushStatus(background = false) {
@@ -88,7 +101,8 @@ function usePushStatus(background = false) {
   const queryKey = ["push", actor.id, actor.deviceId, locale]
   const push = useQuery({
     queryKey,
-    queryFn: () => status(locale),
+    gcTime: 0,
+    queryFn: syncStatus,
     enabled: () =>
       !background || (typeof Notification !== "undefined" && Notification.permission === "granted"),
     notifyOnChangeProps: background ? [] : undefined,
@@ -144,17 +158,20 @@ export function PushSettings() {
           applicationServerKey: applicationKey(settings.publicKey),
           userVisibleOnly: true,
         }))
+      const language = browserLocale()
       try {
-        await post(path, { ...subscription.toJSON(), locale })
+        await post(path, { ...subscription.toJSON(), locale: language })
       } catch (error) {
         if (!existing) await subscription.unsubscribe()
         throw error
       }
-      return { ...settings, endpoint: subscription.endpoint, locale, status: "on" }
+      return { ...settings, endpoint: subscription.endpoint, locale: language, status: "on" }
     },
     onSuccess: async (next, action) => {
       await cache.cancelQueries({ queryKey })
       cache.setQueryData(queryKey, next)
+      if (next.status === "on" && (next.locale !== locale || next.locale !== browserLocale()))
+        await cache.invalidateQueries({ queryKey: queryKey.slice(0, -1) })
       if (action === "disable" || next.status === "on")
         toast.success(t(action === "disable" ? "pushDisabled" : "pushEnabled"))
     },

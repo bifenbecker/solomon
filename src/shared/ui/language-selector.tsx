@@ -1,19 +1,25 @@
 "use client"
 
 import { useLocale, useTranslations } from "next-intl"
+import { useTransition } from "react"
+import { toast } from "sonner"
 import { Button } from "./button"
+import { setLocale } from "./set-locale"
 
 const languages = [
   { locale: "uk", label: "UA", name: "Українська" },
   { locale: "ru", label: "RU", name: "Русский" },
-]
+] as const
 
 export function LanguageSelector() {
   const current = useLocale()
   const t = useTranslations("common")
+  const [pending, startTransition] = useTransition()
   return (
     <fieldset
       aria-label={t("language")}
+      aria-busy={pending}
+      disabled={pending}
       className="inline-flex shrink-0 rounded-full bg-secondary p-1 inset-ring inset-ring-primary/10"
     >
       {languages.map(({ locale, label, name }) => (
@@ -28,8 +34,13 @@ export function LanguageSelector() {
           className="min-w-11 rounded-full px-3 hover:bg-primary/10 aria-pressed:bg-primary aria-pressed:font-bold aria-pressed:text-primary-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-primary"
           onClick={() => {
             if (current === locale) return
-            document.cookie = `locale=${locale}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`
-            location.reload()
+            startTransition(async () => {
+              try {
+                await setLocale(locale)
+              } catch {
+                toast.error(t("languageError"))
+              }
+            })
           }}
         >
           {label}
