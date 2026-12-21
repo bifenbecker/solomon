@@ -3,8 +3,9 @@
 import type { ComponentProps } from "react"
 import { X } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from "radix-ui"
-import { cn } from "../lib/utils"
+import { AlertDialog as AlertPrimitive } from "@base-ui/react/alert-dialog"
+import { Dialog as DialogPrimitive } from "radix-ui"
+import { cn, type StyledProps } from "../lib/utils"
 import { Button, buttonVariants } from "./button"
 
 export const Dialog = DialogPrimitive.Root
@@ -118,21 +119,19 @@ export const AlertDialogTrigger = AlertPrimitive.Trigger
 export const AlertDialogPortal = AlertPrimitive.Portal
 export const AlertDialogFooter = DialogFooter
 
-export function AlertDialogOverlay({
-  className,
-  ...props
-}: ComponentProps<typeof AlertPrimitive.Overlay>) {
-  return <AlertPrimitive.Overlay className={cn(overlay, className)} {...props} />
+export function AlertDialogOverlay({ className, ...props }: StyledProps<AlertPrimitive.Backdrop.Props>) {
+  return <AlertPrimitive.Backdrop forceRender className={cn(overlay, className)} {...props} />
 }
 
-export function AlertDialogContent({
-  className,
-  ...props
-}: ComponentProps<typeof AlertPrimitive.Content>) {
+export function AlertDialogContent({ className, ...props }: StyledProps<AlertPrimitive.Popup.Props>) {
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
-      <AlertPrimitive.Content className={cn(panel, modal, "max-w-md", className)} {...props} />
+      <AlertPrimitive.Popup
+        initialFocus
+        className={cn(panel, modal, "max-w-md", className)}
+        {...props}
+      />
     </AlertDialogPortal>
   )
 }
@@ -141,37 +140,24 @@ export function AlertDialogHeader({ className, ...props }: ComponentProps<"div">
   return <DialogHeader className={cn("pr-0", className)} {...props} />
 }
 
-export function AlertDialogTitle({ className, ...props }: ComponentProps<typeof AlertPrimitive.Title>) {
+export function AlertDialogTitle({ className, ...props }: StyledProps<AlertPrimitive.Title.Props>) {
   return <AlertPrimitive.Title className={cn(title, className)} {...props} />
 }
 
 export function AlertDialogDescription({
   className,
   ...props
-}: ComponentProps<typeof AlertPrimitive.Description>) {
+}: StyledProps<AlertPrimitive.Description.Props>) {
   return <AlertPrimitive.Description className={cn(description, className)} {...props} />
 }
 
-export function AlertDialogAction({
-  className,
-  variant,
-  size,
-  ...props
-}: ComponentProps<typeof AlertPrimitive.Action> &
-  Pick<ComponentProps<typeof Button>, "variant" | "size">) {
-  return (
-    <AlertPrimitive.Action className={cn(buttonVariants({ variant, size }), className)} {...props} />
-  )
+type AlertButtonProps = StyledProps<AlertPrimitive.Close.Props> &
+  Pick<ComponentProps<typeof Button>, "variant" | "size">
+
+export function AlertDialogAction({ className, variant, size, ...props }: AlertButtonProps) {
+  return <AlertPrimitive.Close className={cn(buttonVariants({ variant, size }), className)} {...props} />
 }
 
-export function AlertDialogCancel({
-  className,
-  variant = "outline",
-  size,
-  ...props
-}: ComponentProps<typeof AlertPrimitive.Cancel> &
-  Pick<ComponentProps<typeof Button>, "variant" | "size">) {
-  return (
-    <AlertPrimitive.Cancel className={cn(buttonVariants({ variant, size }), className)} {...props} />
-  )
+export function AlertDialogCancel(props: AlertButtonProps) {
+  return <AlertDialogAction variant="outline" {...props} />
 }

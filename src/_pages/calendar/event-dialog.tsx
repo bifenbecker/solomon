@@ -438,16 +438,12 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
           )}
           {event && (
             <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="text-destructive sm:mr-auto"
-                  disabled={busy || !writable}
-                >
-                  <Trash2 aria-hidden="true" />
-                  {t("delete")}
-                </Button>
+              <AlertDialogTrigger
+                disabled={busy || !writable}
+                render={<Button variant="ghost" className="text-destructive sm:mr-auto" />}
+              >
+                <Trash2 aria-hidden="true" />
+                {t("delete")}
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
