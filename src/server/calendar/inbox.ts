@@ -9,6 +9,16 @@ const page = z.object({
   unread: z.literal("1").optional(),
 })
 
+export async function unreadStatus(actor: Actor) {
+  const [status] = await query<{ unread: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM visible_notifications WHERE user_id=$1 AND read_at IS NULL
+     ) AS unread`,
+    [actor.id],
+  )
+  return status
+}
+
 export async function listNotifications(actor: Actor, params: URLSearchParams, locale: "uk" | "ru") {
   const { cursor, limit, unread } = page.parse(Object.fromEntries(params))
   const [items, [count]] = await Promise.all([
