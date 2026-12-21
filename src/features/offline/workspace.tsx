@@ -1,27 +1,16 @@
 "use client"
 
 import { useEffect, useEffectEvent, useMemo } from "react"
-import Link from "next/link"
 import { useLocale } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
-import { Fingerprint, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { useActor } from "@/shared/session"
-import { Button, buttonVariants, Card } from "@/shared/ui"
-import { dateTime, translate } from "./locale"
+import { Button } from "@/shared/ui"
+import { translate } from "./locale"
 import { registerWorker } from "./installer"
-import {
-  inspect,
-  lock,
-  messages,
-  queue,
-  refresh,
-  unlock,
-  unlocked,
-  unsupported,
-  useOffline,
-} from "./model"
-import { clearOffline, invalidate, load, watchVault } from "./storage"
+import { offlineSection } from "./section"
+import { lock, messages, queue, refresh, unlock, unlocked, unsupported, useOffline } from "./model"
+import { clearOffline, clearOtherDevice, invalidate, ttl, watchVault } from "./storage"
 import { checkActor, type QueueEvent } from "./sync"
 
 function useText() {
@@ -33,6 +22,7 @@ export function OfflineSync() {
   const actor = useActor()
   const t = useText()
   const cache = useQueryClient()
+  const { count, status, busy, checkedAt } = useOffline()
   const notify = useEffectEvent((key: "dropped" | "failed" | "queueLocked" | "notSaved") =>
     toast.error(t(key)),
   )
@@ -40,28 +30,22 @@ export function OfflineSync() {
     let active = true
     let prepared = false
     let channel: MessageChannel | undefined
-    const fail = () => {
-      if (active) unsupported()
-    }
-    void load()
-      .then(async (row) => {
-        if (active && row && actor.deviceId !== row.deviceId) {
-          await checkActor(actor)
-          if (active) await clearOffline(row.deviceId)
-        }
-      })
-      .catch(fail)
-    if (!("serviceWorker" in navigator)) {
+    const isolated = clearOtherDevice(actor.deviceId, () => checkActor(actor))
+    if (!navigator.serviceWorker || !window.indexedDB || !window.BroadcastChannel || !crypto.subtle) {
+      void isolated.catch(() => notify("failed"))
       unsupported()
       return () => {
         active = false
       }
     }
     let timeout: number
+    const report = (error: unknown) => {
+      if (active && navigator.onLine)
+        notify(error instanceof Error && error.message === "dropped" ? "dropped" : "failed")
+    }
     const reset = () => {
       lock()
-      if (prepared) void inspect(actor).catch(fail)
-      else unsupported()
+      if (prepared) void unlock(actor, "peer").catch(report)
     }
     const failed = () => {
       if (active) unsupported("unprepared")
@@ -78,18 +62,20 @@ export function OfflineSync() {
             port1.close()
             if (!active) return
             if (!data) return failed()
-            prepared = !!(window.PublicKeyCredential && window.indexedDB && window.BroadcastChannel)
-            if (prepared) void inspect(actor).catch(fail)
-            else unsupported()
+            prepared = true
+            void unlock(actor).catch(report)
           }
           registration.active?.postMessage("prepare-offline", [port2])
         })
         .catch(failed)
-    prepare()
+    void isolated.then(() => {
+      if (!active) return
+      if (!navigator.onLine && navigator.serviceWorker.controller) {
+        location.replace(`/offline#${offlineSection(new URL(location.href))}`)
+      } else prepare()
+    }, failed)
 
-    const unwatch = "BroadcastChannel" in window ? watchVault(reset) : undefined
-    const report = (error: unknown) =>
-      notify(error instanceof Error && error.message === "dropped" ? "dropped" : "failed")
+    const unwatch = watchVault(reset, actor.deviceId)
     const sync = () => void refresh(actor).catch(report)
     let checking = false
     const verify = () => {
@@ -100,15 +86,22 @@ export function OfflineSync() {
         checking = false
         if (!active) return
         if (unlocked()) void refresh(actor, { verify: true }).catch(report)
-        else {
-          void invalidate(actor.deviceId).catch(report)
-          void checkActor(actor).catch(report)
-        }
+        else
+          void invalidate(actor.deviceId)
+            .then(async () => {
+              await checkActor(actor)
+              if (active && prepared) await unlock(actor)
+            })
+            .catch(report)
       })
     }
     const reconnect = () => {
       if (!prepared) prepare()
       verify()
+    }
+    const resume = () => {
+      if (prepared && !document.hidden && navigator.onLine && !unlocked())
+        void unlock(actor).catch(report)
     }
     const changed = (topic: unknown, fromServer = false) => {
       if (topic === "reconnect") {
@@ -149,6 +142,8 @@ export function OfflineSync() {
       if (unlocked()) void messages((event as CustomEvent).detail).catch(report)
     }
     window.addEventListener("online", reconnect)
+    window.addEventListener("pageshow", resume)
+    document.addEventListener("visibilitychange", resume)
     window.addEventListener("solomon:invalidate", onTopic)
     window.addEventListener("solomon:queue", send)
     window.addEventListener("solomon:messages", chat)
@@ -158,93 +153,67 @@ export function OfflineSync() {
       channel?.port1.close()
       window.clearTimeout(timeout)
       window.removeEventListener("online", reconnect)
+      window.removeEventListener("pageshow", resume)
+      document.removeEventListener("visibilitychange", resume)
       window.removeEventListener("solomon:invalidate", onTopic)
       window.removeEventListener("solomon:queue", send)
       window.removeEventListener("solomon:messages", chat)
       window.removeEventListener("pagehide", lock)
       unsubscribe()
-      unwatch?.()
+      unwatch()
       lock()
     }
   }, [actor, cache])
-  const { count, status } = useOffline()
-  if (!count) return null
-  return (
-    <aside className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning bg-card px-4 py-2 text-sm">
-      <output>
-        {t("pending", { count })} {status === "changed" && t("changed")}
-      </output>
-      <Link href="/settings#offline" className={buttonVariants({ variant: "outline" })}>
-        {t("settings")}
-      </Link>
-    </aside>
-  )
-}
-
-export function OfflineSettings() {
-  const actor = useActor()
-  const locale = useLocale()
-  const t = useText()
-  const { status, checkedAt, count, busy } = useOffline()
+  useEffect(() => {
+    if (!checkedAt) return
+    const id = window.setTimeout(
+      () => {
+        if (navigator.onLine && !document.hidden) void refresh(actor).catch(() => notify("failed"))
+      },
+      checkedAt + ttl - Date.now() - 60000,
+    )
+    return () => window.clearTimeout(id)
+  }, [actor, checkedAt])
+  const legacy = status === "legacy"
+  if (!count && !legacy && status !== "failed" && status !== "unprepared") return null
   const error = (reason: unknown) => {
     const code = reason instanceof Error ? reason.message : ""
-    toast.error(t(code === "expired" || code === "unsupported" || code === "dropped" ? code : "error"))
+    toast.error(t(code === "expired" || code === "dropped" ? code : "error"))
   }
   const sync = () =>
     refresh(actor, {
       approve: (number, fingerprints) =>
         window.confirm(t("approve", { number, fingerprints: fingerprints.join("\n") })),
     }).catch(error)
-  const disable = () => {
-    if (window.confirm(t("remove"))) void clearOffline().catch(error)
+  const retry = () => {
+    if (status === "unprepared") location.reload()
+    else if (!unlocked()) void unlock(actor, legacy ? "migrate" : "auto").catch(error)
+    else void sync()
   }
   return (
-    <Card id="offline" className="space-y-3">
-      <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
-        <ShieldCheck className="size-5" aria-hidden="true" />
-        {t("title")}
-      </h2>
-      <p className="text-sm text-muted-foreground">{t("help")}</p>
-      <details className="text-sm">
-        <summary className="cursor-pointer py-2 font-medium text-primary">{t("contents")}</summary>
-        <p className="text-muted-foreground">{t("limits")}</p>
-      </details>
-      <output className="block text-sm" aria-atomic="true">
-        {t(busy ? "working" : status)}
-        {checkedAt > 0 && <> {t("checked", { date: dateTime(locale, checkedAt) })}</>}
+    <aside className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning bg-card px-4 py-2 text-sm">
+      <output className="min-w-0 flex-1 basis-60">
+        {status !== "ready" && t(status)}
         {count > 0 && <> {t("pending", { count })}</>}
       </output>
-      <div className="flex flex-wrap gap-2">
-        {(status === "off" || status === "locked") && (
-          <Button type="button" disabled={busy} onClick={() => void unlock(actor).catch(error)}>
-            <Fingerprint aria-hidden="true" />
-            {t(status === "off" ? "enable" : "unlock")}
-          </Button>
-        )}
-        {status === "unprepared" && (
-          <Button type="button" onClick={() => location.reload()}>
-            <RefreshCw aria-hidden="true" />
-            {t("retry")}
-          </Button>
-        )}
-        {checkedAt > 0 && (
-          <>
-            <Button type="button" disabled={busy} onClick={sync}>
-              <RefreshCw aria-hidden="true" />
-              {t("sync")}
-            </Button>
-            <Button type="button" variant="outline" onClick={lock}>
-              <LockKeyhole aria-hidden="true" />
-              {t("lock")}
-            </Button>
-          </>
-        )}
-        {(checkedAt > 0 || status === "locked") && (
-          <Button type="button" variant="ghost" className="text-destructive" onClick={disable}>
-            {t("disable")}
-          </Button>
-        )}
-      </div>
-    </Card>
+      <Button type="button" variant="outline" disabled={busy} onClick={retry}>
+        {t(legacy ? "migrate" : status === "unprepared" ? "retry" : "sync")}
+      </Button>
+      {legacy && (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(t("remove")))
+              void clearOffline()
+                .then(() => location.reload())
+                .catch(error)
+          }}
+        >
+          {t("disable")}
+        </Button>
+      )}
+    </aside>
   )
 }

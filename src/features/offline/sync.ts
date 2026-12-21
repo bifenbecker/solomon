@@ -64,9 +64,7 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
         const item =
           cases.items.find((item) => item.id === card.id) ??
           (await api<CaseItem>(`/api/cases/${card.id}`))
-        return !item.archivedAt && card.joinedAt === item.joinedAt && sameAccess(card.role, item.role)
-          ? item
-          : null
+        return card.joinedAt === item.joinedAt && sameAccess(card.role, item.role) ? item : null
       } catch (error) {
         if (error instanceof Error && ["not_found", "forbidden"].includes(error.message)) return null
         throw error
