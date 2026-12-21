@@ -131,32 +131,33 @@ export function NotificationsPage() {
   })
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 ref={heading} tabIndex={-1} className="font-heading text-3xl font-semibold text-primary">
-          {t("notifications")}
-        </h1>
-        <Button
-          variant="outline"
-          disabled={!count || mark.isPending}
-          onClick={(event) => markRead(event.currentTarget, null)}
-        >
-          <CheckCheck aria-hidden="true" />
-          {t("readAll")}
-        </Button>
-      </header>
+      <h1 ref={heading} tabIndex={-1} className="font-heading text-3xl font-semibold text-primary">
+        {t("notifications")}
+      </h1>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card className="p-0">
-          <div className="flex flex-wrap gap-1 border-b p-2">
+          <div className="@container flex items-center gap-1 border-b p-2">
             {[false, true].map((value) => (
               <Button
                 key={String(value)}
                 variant={unread === value ? "secondary" : "ghost"}
+                className="min-w-11 shrink @max-xs:px-2"
                 aria-pressed={unread === value}
                 onClick={() => setUnread(value)}
               >
                 {value ? t("unread", { count }) : t("all")}
               </Button>
             ))}
+            <Button
+              variant="outline"
+              className="ml-auto @max-lg:w-11 @max-lg:px-0"
+              title={t("readAll")}
+              disabled={!count || mark.isPending}
+              onClick={(event) => markRead(event.currentTarget, null)}
+            >
+              <CheckCheck aria-hidden="true" />
+              <span className="@max-lg:sr-only">{t("readAll")}</span>
+            </Button>
           </div>
           {inbox.isPending ? (
             <ListSkeleton variant="notifications" />
