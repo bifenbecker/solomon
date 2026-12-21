@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useLayoutEffect, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -217,13 +217,37 @@ function Profile({ mobile = false }: { mobile?: boolean }) {
 const groupLabel =
   "mb-2 hidden px-3 text-[0.6875rem] font-semibold tracking-[0.1em] text-muted-foreground uppercase lg:block"
 
+export function useChatViewport(view?: "list" | "thread") {
+  useLayoutEffect(() => {
+    if (!view) return
+    const root = document.documentElement
+    root.dataset.chatView = view
+    const viewport = window.visualViewport
+    function resize() {
+      if (!viewport || viewport.scale !== 1) return
+      root.style.setProperty("--chat-height", `${viewport.height}px`)
+      root.style.setProperty("--chat-top", `${viewport.offsetTop}px`)
+    }
+    resize()
+    viewport?.addEventListener("resize", resize)
+    viewport?.addEventListener("scroll", resize)
+    return () => {
+      viewport?.removeEventListener("resize", resize)
+      viewport?.removeEventListener("scroll", resize)
+      delete root.dataset.chatView
+      root.style.removeProperty("--chat-height")
+      root.style.removeProperty("--chat-top")
+    }
+  }, [view])
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { lawyer } = useActor()
   const t = useTranslations("shell")
   const path = usePathname()
   const home = lawyer ? "/" : "/cases"
   return (
-    <div className="min-h-dvh md:flex">
+    <div data-workspace className="min-h-dvh md:flex">
       <a
         href="#main"
         className="sr-only z-50 rounded-lg bg-primary font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:p-3"

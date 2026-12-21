@@ -1,13 +1,19 @@
-import { authorize, type Actor } from "./access.ts"
+import { authorizeRole, type Actor, type Role } from "./access.ts"
 import { TZDate } from "@date-fns/tz"
 import { query } from "./db.ts"
-import { listCases } from "./cases/index.ts"
 import { requireLawyer } from "./registry/match.ts"
 
 export async function today(actor: Actor) {
   requireLawyer(actor)
   const [updates, pending, events, [hearing], [registry]] = await Promise.all([
-    listCases(actor, new URLSearchParams({ sort: "updated", limit: "6" })),
+    query<{ id: string; number: string; court: string; stage: string; updatedAt: Date; role: Role }>(
+      `SELECT c.id,c.number,c.court,CASE WHEN m.role<>'client' THEN c.stage ELSE '' END AS stage,
+        c.updated_at AS "updatedAt",m.role
+      FROM members m JOIN cases c ON c.id=m.case_id
+      WHERE m.user_id=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
+      ORDER BY c.updated_at DESC,c.id DESC LIMIT 6`,
+      [actor.id],
+    ),
     query<{ id: string; number: string; count: number }>(
       `SELECT c.id,c.number,count(*)::int AS count
       FROM case_requests r JOIN members m USING(case_id) JOIN cases c ON c.id=m.case_id
@@ -49,7 +55,8 @@ export async function today(actor: Actor) {
     query<{ failed: boolean; published: Date | null }>(`SELECT phase='failed' AS failed,
       (SELECT min(published_at) FROM registry_sources WHERE source IN ('hearings','stages') HAVING count(*)=2) published FROM registry_job`),
   ])
-  await Promise.all(pending.map(({ id }) => authorize(actor, id, "manage")))
+  if (pending.length) await authorizeRole("lead", "manage")
+  for (const role of new Set(updates.map((item) => item.role))) await authorizeRole(role, "read")
   const now = new Date()
   const nextDay = new TZDate(now, "Europe/Kyiv")
   nextDay.setHours(24, 0, 0, 0)
@@ -62,12 +69,12 @@ export async function today(actor: Actor) {
       hearing?.at.getTime() ?? Infinity,
     ),
     hearing: hearing && { ...hearing, at: hearing.at.toISOString() },
-    updates: updates.items.map(({ id, number, court, stage, updatedAt }) => ({
+    updates: updates.map(({ id, number, court, stage, updatedAt }) => ({
       id,
       number,
       court,
       stage,
-      updatedAt,
+      updatedAt: updatedAt.toISOString(),
     })),
     pending,
     events: events.map((event) => ({ ...event, at: event.at.toISOString() })),

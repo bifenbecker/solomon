@@ -2,12 +2,13 @@
 
 import Link from "next/link"
 import { useSyncExternalStore } from "react"
-import { Languages, MailOpen } from "lucide-react"
-import { useLocale, useTranslations } from "next-intl"
+import { MailOpen } from "lucide-react"
+import { useTranslations } from "next-intl"
 import { AuthForm } from "@/features/auth/form"
 import { readSession } from "@/shared/session"
 import { Brand } from "@/shared/ui/brand"
 import { Button } from "@/shared/ui/button"
+import { LanguageSelector } from "@/shared/ui/language-selector"
 import { Card } from "@/shared/ui/surfaces"
 
 function storedInvitation() {
@@ -21,29 +22,15 @@ function subscribe(notify: () => void) {
 
 export function AuthPage({ registering, invited }: { registering: boolean; invited: boolean }) {
   const t = useTranslations("auth")
-  const locale = useLocale()
   const stored = useSyncExternalStore(subscribe, storedInvitation, () => false)
   const invitation = invited || stored
   const target = registering ? "/login" : "/register"
-  const other = locale === "uk" ? "ru" : "uk"
   return (
     <main className="flex min-h-dvh items-center justify-center px-3 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-10">
       <div className="w-full max-w-[29rem]">
-        <header className="mb-5 flex items-center justify-between gap-3 px-1 sm:mb-7">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 px-1 sm:mb-7">
           <Brand className="sm:text-3xl sm:[&_svg]:size-12" />
-          <Button
-            type="button"
-            variant="ghost"
-            className="px-2.5"
-            lang={other}
-            onClick={() => {
-              document.cookie = `locale=${other}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`
-              location.reload()
-            }}
-          >
-            <Languages aria-hidden="true" className="size-5" />
-            {other === "ru" ? "Русский" : "Українська"}
-          </Button>
+          <LanguageSelector />
         </header>
         <Card className="rounded-2xl px-5 pt-6 pb-3 sm:px-9 sm:pt-8 sm:pb-5">
           <h1 className="text-[1.75rem] leading-tight sm:text-[2rem]">

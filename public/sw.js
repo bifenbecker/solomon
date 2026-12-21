@@ -27,7 +27,7 @@ async function prepare(signal) {
   async function store(file) {
     const stored = await cache.match(file)
     if (stored?.headers.get("cache-control")?.includes("immutable")) return
-    const response = await fetch(file, options)
+    const response = await fetch(file, { ...options, cache: "default" })
     if (
       !response.ok ||
       response.headers.get("content-type")?.includes("text/html") ||

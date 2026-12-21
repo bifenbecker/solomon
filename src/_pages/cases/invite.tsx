@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocale, useTranslations } from "next-intl"
 import { ArrowRight, ScanLine } from "lucide-react"
 import { api, post } from "@/shared/api"
-import { readSession, writeSession } from "@/shared/session"
+import { readSession, writeSession, type SessionState } from "@/shared/session"
 import {
   Brand,
   Button,
@@ -51,7 +51,7 @@ export function InvitePage() {
   const initialized = useRef(false)
   const me = useQuery({
     queryKey: ["invite", "actor"],
-    queryFn: () => api<{ actor: { name: string } | null; deviceRequired?: boolean }>("/api/me"),
+    queryFn: () => api<SessionState>("/api/me"),
     retry: false,
     gcTime: 0,
   })
@@ -180,7 +180,7 @@ export function InvitePage() {
                     <ArrowRight />
                   </Button>
                 </>
-              ) : me.data.deviceRequired ? (
+              ) : me.data.status === "device_required" ? (
                 <Button asChild>
                   <a href="/devices">{t("trustDevice")}</a>
                 </Button>
@@ -190,7 +190,7 @@ export function InvitePage() {
                     <Link href="/register?invite=1">{t("register")}</Link>
                   </Button>
                   <Button asChild variant="outline">
-                    <Link href="/login">{t("login")}</Link>
+                    <Link href="/login?invite=1">{t("login")}</Link>
                   </Button>
                 </>
               )}

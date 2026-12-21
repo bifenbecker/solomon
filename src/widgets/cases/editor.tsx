@@ -102,7 +102,7 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
     if (values.tracking && (!item?.tracking || changedMatch)) {
       try {
         const result = await syncCase(id, changedMatch ? undefined : preview)
-        if (result.ambiguous) description = t("ambiguous")
+        if (result.status === "ambiguous") description = t("ambiguous")
       } catch {
         description = t("syncLater")
       }

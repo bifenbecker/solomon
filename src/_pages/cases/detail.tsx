@@ -21,6 +21,7 @@ import { cn } from "@/shared/lib/utils"
 import type { CaseItem } from "@/entities/case"
 import { CaseConfirmation, useCase, useChangeCase } from "@/features/cases"
 import { BackLink, CaseEvents, CaseLoading, CaseMembers, CaseOverview, LoadError } from "@/widgets/cases"
+import { useChatViewport } from "@/widgets/shell"
 
 const Materials = dynamic(() => import("@/widgets/materials").then((mod) => mod.Materials), {
   loading: CaseLoading,
@@ -94,8 +95,16 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
   const item = data.data
   const visible = tabs.filter((value) => value !== "notes" || item?.role !== "client")
   const current = visible.find((value) => value === tab) ?? "overview"
+  const chat = current === "chat" && !!item
+  useChatViewport(chat ? "thread" : undefined)
   return (
-    <section className="min-w-0 space-y-4">
+    <section
+      data-case-chat={chat || undefined}
+      className={cn(
+        "min-w-0",
+        chat ? "flex min-h-0 flex-1 flex-col overflow-hidden md:gap-2 max-md:[&>a]:hidden" : "space-y-4",
+      )}
+    >
       <BackLink />
       {data.isError && item && <LoadError retry={() => data.refetch()} />}
       {data.isError && !item ? (
@@ -104,7 +113,9 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
         <CaseLoading />
       ) : (
         <>
-          <header className="flex flex-wrap items-start justify-between gap-3">
+          <header
+            className={cn("flex flex-wrap items-start justify-between gap-3", chat && "max-md:hidden")}
+          >
             <div className="min-w-0 flex-1 basis-64 space-y-2 wrap-anywhere">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-heading text-3xl font-semibold text-primary">№ {item.number}</h1>
@@ -125,7 +136,10 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
               </div>
             )}
           </header>
-          <nav className="flex flex-wrap gap-x-1 border-b" aria-label={t("sections")}>
+          <nav
+            className={cn("flex flex-wrap gap-x-1 border-b", chat && "max-md:hidden")}
+            aria-label={t("sections")}
+          >
             {visible.map((value) => (
               <Link
                 key={value}
@@ -153,7 +167,13 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
           ) : current === "events" ? (
             <CaseEvents item={item} />
           ) : (
-            <Materials key={current} mode={current} caseId={item.id} />
+            <Materials
+              key={current}
+              mode={current}
+              caseId={item.id}
+              caseNumber={chat ? item.number : undefined}
+              embedded
+            />
           )}
         </>
       )}

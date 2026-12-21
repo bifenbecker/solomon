@@ -5,7 +5,7 @@ import { checkedKey, profile, type Recipient } from "./profile"
 import { unlockVault } from "./vault"
 
 export type { Recipient, DeviceState, DeviceInfo, Enrollment } from "./profile"
-export { begin, newRecoveryCode, pair, approve, recover, initialize, checkVault } from "./setup"
+export { begin, pair, approve, recover, initialize, checkVault } from "./setup"
 export type { Draft } from "./setup"
 
 const utf8 = new TextEncoder()

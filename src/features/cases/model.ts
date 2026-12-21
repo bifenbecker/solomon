@@ -59,7 +59,7 @@ export function useChangeCase(id: string) {
 
 export function syncCase(caseId: string, preview?: RegistryItem) {
   const choice = preview?.court ? { court: preview.court, proceeding: preview.proceeding } : undefined
-  return post<{ matched: boolean; updated: boolean; ambiguous: boolean; sourceAt: string | null }>(
+  return post<{ status: "missing" | "ambiguous" | "updated" | "unchanged"; sourceAt: string | null }>(
     "/api/registry/sync",
     { caseId, choice },
   )

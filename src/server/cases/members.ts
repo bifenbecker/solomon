@@ -59,7 +59,9 @@ export async function listMembers(actor: Actor, id: string) {
 const pendingRequest = `case_id=$1 AND user_id=$2 AND status='pending' AND role=$3 AND updated_at=$4::timestamptz`
 
 export async function getVerification(actor: Actor, caseId: unknown, userId: unknown, q = query) {
-  const [pair] = await q<RequestVerification>(
+  const [pair] = await q<
+    Omit<RequestVerification, "confirmation"> & { confirmed: boolean; leadConfirmed: boolean }
+  >(
     `WITH pair AS (
        SELECT r.user_id, u.name, r.role, to_json(r.updated_at) AS "requestUpdatedAt",
          m.user_id AS lead_id, l.name AS "leadName",
@@ -84,7 +86,11 @@ export async function getVerification(actor: Actor, caseId: unknown, userId: unk
     [z.uuid().parse(caseId), member.shape.userId.parse(userId), actor.id, actor.deviceId],
   )
   if (!pair) throw new HttpError(404, "not_found")
-  return pair
+  const { confirmed, leadConfirmed, ...request } = pair
+  return {
+    ...request,
+    confirmation: leadConfirmed ? (confirmed ? "both" : "lead") : confirmed ? "requester" : "none",
+  } satisfies RequestVerification
 }
 
 async function verify(q: typeof query, actor: Actor, id: string, input: z.infer<typeof verification>) {
@@ -137,7 +143,7 @@ async function verify(q: typeof query, actor: Actor, id: string, input: z.infer<
     )
     return
   }
-  if (!pair.confirmed || !pair.leadConfirmed) throw new HttpError(409, "verification_required")
+  if (pair.confirmation !== "both") throw new HttpError(409, "verification_required")
   await q(`DELETE FROM case_requests WHERE ${pendingRequest}`, [id, userId, role, requestUpdatedAt])
   await q("INSERT INTO members(case_id,user_id,role,joined_at) VALUES ($1,$2,$3,clock_timestamp())", [
     id,

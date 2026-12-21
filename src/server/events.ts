@@ -11,6 +11,7 @@ const signal = z.object({
     "cases",
     "members",
     "registry",
+    "registry-progress",
     "materials",
     "calendar",
     "notifications",

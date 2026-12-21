@@ -1,14 +1,13 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import dynamic from "next/dynamic"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Copy, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { QRCodeSVG } from "qrcode.react"
 import { toast } from "sonner"
-import { z } from "@/shared/validation"
-import { confirmDeviceChange } from "@/features/auth"
+import { confirmDeviceChange } from "@/features/auth/passkey"
 import { signOut } from "@/features/auth/logout"
 import { clearOffline } from "@/features/offline/storage"
 import { api, ApiProblem, post } from "@/shared/api"
@@ -37,6 +36,10 @@ type Confirmation =
   | { kind: "approve"; device: Enrollment }
   | { kind: "reset" | "replace" }
 type Step = "start" | "code" | "pair" | "recover" | "scan"
+
+function newRecoveryCode() {
+  return Array.from({ length: 5 }, () => crypto.randomUUID().slice(0, 8)).join("-")
+}
 
 function deviceName(fallback: string) {
   const ua = navigator.userAgent
@@ -75,7 +78,8 @@ export function DevicesPage(props: Props) {
   const t = useTranslations("devices")
   const cache = useQueryClient()
   const [expired, setExpired] = useState(false)
-  const deviceId = props.initial.current
+  const { enrollment } = props.initial
+  const deviceId = enrollment.status === "trusted" ? enrollment.id : null
 
   useEffect(() => {
     const expire = () => setExpired(true)
@@ -114,6 +118,8 @@ function DeviceFlow({ initial, name }: Props) {
   const common = useTranslations("common")
   const locale = useLocale()
   const cache = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const refreshable = initial.enrollment.status !== "initial" && !busy
   const {
     data: state,
     refetch,
@@ -130,23 +136,12 @@ function DeviceFlow({ initial, name }: Props) {
       return next
     },
     initialData: initial,
-    staleTime: 0,
+    staleTime: 5000,
     refetchOnMount: false,
-    // /api/events requires a trusted device, but this page also handles enrollment.
-    refetchInterval: 5000,
-    refetchOnWindowFocus: "always",
-    refetchOnReconnect: "always",
+    refetchOnWindowFocus: refreshable,
+    refetchOnReconnect: refreshable,
   })
-  useEffect(() => {
-    // Query v5 tracks visibility changes, not focus between two visible windows.
-    function refresh() {
-      if (!document.hidden && navigator.onLine) void refetch({ cancelRefetch: false })
-    }
-    window.addEventListener("focus", refresh)
-    return () => window.removeEventListener("focus", refresh)
-  }, [refetch])
   const [step, setStep] = useState<Step>("start")
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [draft, setDraft] = useState<Draft>()
   const [code, setCode] = useState("")
@@ -157,31 +152,53 @@ function DeviceFlow({ initial, name }: Props) {
   const [pairCode, setPairCode] = useState("")
   const [confirmation, setConfirmation] = useState<Confirmation>()
   const [missing, setMissing] = useState(false)
-  const trusted = !!state.current && !missing
-  const recoveryCode = state.strict ? null : code
+  const { enrollment, reset } = state
+  const trusted = enrollment.status === "trusted" && !missing
+  const cooldown =
+    enrollment.status === "trusted" && enrollment.removal === "cooldown" && state.devices.length > 1
+      ? state.devices.find((device) => device.id === enrollment.id)?.approvedAt
+      : undefined
+  useEffect(() => {
+    if (!trusted) return
+    const source = new EventSource("/api/events")
+    source.onopen = () => void refetch()
+    source.onmessage = ({ data }) => {
+      if (JSON.parse(data).includes("devices")) void refetch()
+    }
+    source.addEventListener("expired", () => window.dispatchEvent(new CustomEvent("solomon:expired")))
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED && navigator.onLine) void refetch()
+    }
+    return () => source.close()
+  }, [trusted, refetch])
+  useEffect(() => {
+    const at = reset.status === "waiting" ? Date.parse(reset.at) : Infinity
+    const until = cooldown ? Date.parse(cooldown) + 86_400_000 : Infinity
+    const deadline = Math.min(at, until)
+    if (!Number.isFinite(deadline)) return
+    const timer = window.setTimeout(() => void refetch(), Math.max(1000, deadline - Date.now() + 500))
+    return () => window.clearTimeout(timer)
+  }, [cooldown, reset, refetch])
+  const first = enrollment.status === "initial"
+  const strict = state.recoveryMode === "strict"
+  const recoveryCode = strict ? null : code
   const [title, help] = trusted
     ? ["title", "manageHelp"]
-    : !state.first
+    : !first
       ? ["connect", "setupHelp"]
-      : state.strict
+      : strict
         ? ["strictFirst", "strictHelp"]
         : ["first", "firstHelp"]
   const full = state.devices.length >= 3
   const replacement = full ? state.devices.find((device) => device.id === revokeId) : undefined
-  useEffect(() => {
-    if (!state.first || state.strict) return
-    let active = true
-    void import("@/shared/crypto")
-      .then(({ newRecoveryCode }) => {
-        if (active) setCode(newRecoveryCode())
-      })
-      .catch(() => {
-        if (active) setLoadFailed(true)
-      })
-    return () => {
-      active = false
+  const prepareCode = useCallback((element: HTMLOutputElement | null) => {
+    if (!element) return
+    try {
+      setCode(newRecoveryCode())
+    } catch {
+      setLoadFailed(true)
     }
-  }, [state.first, state.strict])
+  }, [])
   const formatDate = (date: string) =>
     new Date(date).toLocaleString(locale, {
       dateStyle: "medium",
@@ -229,7 +246,7 @@ function DeviceFlow({ initial, name }: Props) {
         "device_required",
       ]
       const detail =
-        message === "limit" && state.strict
+        message === "limit" && strict
           ? t("strictLimit")
           : reason instanceof ApiProblem && reason.detail
             ? reason.detail
@@ -251,11 +268,11 @@ function DeviceFlow({ initial, name }: Props) {
         return
       }
       setDraft(pending)
-      if (mode === "code" && state.strict) {
+      if (mode === "code" && strict) {
         setConfirmation({ kind: "replace" })
         return
       }
-      setCode(mode === "code" ? crypto.newRecoveryCode() : "")
+      setCode(mode === "code" ? newRecoveryCode() : "")
       setStep(mode)
     })
   }
@@ -265,6 +282,7 @@ function DeviceFlow({ initial, name }: Props) {
     void run(async () => {
       const parts = value.trim().split(":")
       const [id, fingerprint, signingFingerprint] = parts
+      const { z } = await import("@/shared/validation")
       if (!z.uuid().safeParse(id).success || (parts.length !== 1 && parts.length !== 3))
         throw new Error("badPair")
       const device = await post<Enrollment>("/api/devices", { action: "pending", id })
@@ -281,7 +299,7 @@ function DeviceFlow({ initial, name }: Props) {
   }
 
   async function confirm(action: Confirmation, credential: string) {
-    const password = state.hasPasskey ? await confirmDeviceChange() : credential
+    const password = state.confirmation === "passkey" ? await confirmDeviceChange() : credential
     if (!password) throw new Error("reauth")
     if (action.kind === "approve")
       await (await import("@/shared/crypto")).approve(action.device, password)
@@ -291,7 +309,7 @@ function DeviceFlow({ initial, name }: Props) {
       location.replace("/")
       return
     } else if (action.kind === "replace") {
-      if (!draft || (!state.strict && !saved)) throw new Error("expired")
+      if (!draft || (!strict && !saved)) throw new Error("expired")
       await (await import("@/shared/crypto")).initialize(draft, recoveryCode, password)
       location.replace("/")
       return
@@ -332,10 +350,10 @@ function DeviceFlow({ initial, name }: Props) {
       {(isPaused || isError) && (
         <output className="text-sm text-warning">{common(isPaused ? "offline" : "reconnecting")}</output>
       )}
-      {state.resetAt && (
+      {reset.status !== "none" && (
         <Card className="space-y-3 border-warning">
           <p role="alert" className="text-warning">
-            {t("scheduled", { date: formatDate(state.resetAt) })}
+            {t("scheduled", { date: formatDate(reset.at) })}
           </p>
           {trusted && (
             <Button
@@ -351,7 +369,7 @@ function DeviceFlow({ initial, name }: Props) {
               {t("cancelReset")}
             </Button>
           )}
-          {!trusted && !state.canReset && (
+          {!trusted && reset.status === "waiting" && (
             <Button variant="outline" disabled={busy} onClick={() => refetch()}>
               {t("refresh")}
             </Button>
@@ -372,7 +390,7 @@ function DeviceFlow({ initial, name }: Props) {
                     <div className="flex flex-wrap items-center gap-2">
                       <Laptop aria-hidden="true" className="size-5 text-primary" />
                       <strong className="wrap-anywhere">{device.label}</strong>
-                      {device.id === state.current && <Badge variant="success">{t("current")}</Badge>}
+                      {device.id === enrollment.id && <Badge variant="success">{t("current")}</Badge>}
                     </div>
                     <p className="text-sm text-muted-foreground">
                       {t("last", { date: formatDate(device.lastSeenAt) })}
@@ -383,11 +401,11 @@ function DeviceFlow({ initial, name }: Props) {
                       </summary>
                       <Fingerprints device={device} />
                     </details>
-                    {device.id !== state.current && (
+                    {device.id !== enrollment.id && (
                       <Button
                         variant="outline"
                         className="text-destructive"
-                        disabled={!state.canRemove}
+                        disabled={enrollment.removal === "cooldown"}
                         onClick={() => setConfirmation({ kind: "remove", device })}
                       >
                         {t("remove")}
@@ -396,14 +414,12 @@ function DeviceFlow({ initial, name }: Props) {
                   </li>
                 ))}
               </ul>
-              {!state.canRemove && state.devices.length > 1 && (
-                <p className="text-sm text-muted-foreground">{t("tooEarly")}</p>
-              )}
+              {cooldown && <p className="text-sm text-muted-foreground">{t("tooEarly")}</p>}
               <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() =>
                     run(async () => {
-                      await (await import("@/shared/crypto")).checkVault(state.current!)
+                      await (await import("@/shared/crypto")).checkVault(enrollment.id)
                       location.replace("/")
                     })
                   }
@@ -420,40 +436,40 @@ function DeviceFlow({ initial, name }: Props) {
               </div>
             </>
           )}
-          {step === "start" && !trusted && !state.first && (
+          {step === "start" && !trusted && !first && (
             <>
               {missing && <p className="text-warning">{t("missingVault")}</p>}
               <p className="text-sm">{t("privateWindow")}</p>
               <div className="flex flex-col gap-3">
                 {full ? (
-                  <p>{t(state.strict ? "strictLimit" : "limit")}</p>
+                  <p>{t(strict ? "strictLimit" : "limit")}</p>
                 ) : (
                   <Button onClick={() => setup("pair")}>
                     <QrCode aria-hidden="true" />
                     {t("byQR")}
                   </Button>
                 )}
-                {!state.strict && (
+                {!strict && (
                   <Button variant="outline" onClick={() => setup("recover")}>
                     <KeyRound aria-hidden="true" />
                     {t("byCode")}
                   </Button>
                 )}
               </div>
-              {state.canReset && (
+              {reset.status === "ready" && (
                 <Button variant="destructive" onClick={() => setup("code")}>
                   {t("replace")}
                 </Button>
               )}
-              {!state.resetAt && (
+              {reset.status === "none" && (
                 <Button variant="link" onClick={() => setConfirmation({ kind: "reset" })}>
-                  {t(state.strict ? "strictLost" : "lost")}
+                  {t(strict ? "strictLost" : "lost")}
                 </Button>
               )}
             </>
           )}
-          {state.first &&
-            !state.strict &&
+          {first &&
+            !strict &&
             !code &&
             (loadFailed ? (
               <>
@@ -461,11 +477,11 @@ function DeviceFlow({ initial, name }: Props) {
                 <Button onClick={() => location.reload()}>{common("retry")}</Button>
               </>
             ) : (
-              <output>{t("working")}</output>
+              <output ref={prepareCode}>{t("working")}</output>
             ))}
-          {((state.first && (code || state.strict)) || (step === "code" && draft)) && (
+          {((first && (code || strict)) || (step === "code" && draft)) && (
             <>
-              {!state.strict && (
+              {!strict && (
                 <>
                   <h2 className="font-heading text-xl font-semibold text-primary">{t("code")}</h2>
                   <code
@@ -495,7 +511,7 @@ function DeviceFlow({ initial, name }: Props) {
                 </>
               )}
               <p className="text-sm text-muted-foreground">{t("privateWindow")}</p>
-              {!state.strict && (
+              {!strict && (
                 <Label className="min-h-11 cursor-pointer">
                   <input
                     type="checkbox"
@@ -508,10 +524,10 @@ function DeviceFlow({ initial, name }: Props) {
               )}
               <Button
                 className="w-full"
-                disabled={!state.strict && (!saved || !code)}
-                onClick={() => (state.first ? setup("first") : setConfirmation({ kind: "replace" }))}
+                disabled={!strict && (!saved || !code)}
+                onClick={() => (first ? setup("first") : setConfirmation({ kind: "replace" }))}
               >
-                {t(busy ? "working" : state.first ? "finishFirst" : "finish")}
+                {t(busy ? "working" : first ? "finishFirst" : "finish")}
               </Button>
             </>
           )}
@@ -588,7 +604,7 @@ function DeviceFlow({ initial, name }: Props) {
                 className="w-full"
                 onClick={() =>
                   run(async () => {
-                    await (await import("@/shared/crypto")).pair(draft, state.strict)
+                    await (await import("@/shared/crypto")).pair(draft, strict)
                     location.replace("/")
                   })
                 }
@@ -635,7 +651,7 @@ function DeviceFlow({ initial, name }: Props) {
               </Button>
             </>
           )}
-          {!state.first && step !== "start" && (
+          {!first && step !== "start" && (
             <Button variant="ghost" onClick={back}>
               {t("back")}
             </Button>
@@ -659,7 +675,7 @@ function DeviceFlow({ initial, name }: Props) {
               <DialogTitle>{t(confirmation.kind)}</DialogTitle>
               <DialogDescription>
                 {t(
-                  state.strict && confirmation.kind === "replace"
+                  strict && confirmation.kind === "replace"
                     ? "strictReplaceHelp"
                     : `${confirmation.kind}Help`,
                 )}
@@ -686,7 +702,7 @@ function DeviceFlow({ initial, name }: Props) {
                   {t("matched")}
                 </Label>
               )}
-              {state.hasPasskey ? (
+              {state.confirmation === "passkey" ? (
                 <p>{t("passkey")}</p>
               ) : (
                 <Field>

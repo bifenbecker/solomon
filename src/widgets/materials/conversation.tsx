@@ -130,10 +130,10 @@ export function Conversation({
       )
     : 0
   const active = matches[index]
-  const { away, latest } = usePosition(viewport, rows, active, query)
+  const { away, latest } = usePosition(viewport, rows, active, active ? query : undefined)
 
   useEffect(() => {
-    if (searching) input.current?.focus()
+    if (searching) input.current?.focus({ preventScroll: true })
   }, [searching])
 
   function move(step: number) {
@@ -142,7 +142,7 @@ export function Conversation({
   return (
     <>
       {searching && (
-        <search aria-label={t("search")} className="space-y-1.5 border-b p-2 sm:px-4">
+        <search aria-label={t("search")} className="space-y-1 border-b p-2 sm:px-4">
           <div className="flex items-center gap-1">
             <Input
               type="search"
@@ -190,8 +190,8 @@ export function Conversation({
               <ChevronDown className="size-5" aria-hidden="true" />
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-muted-foreground">
-            <p className="flex-1 basis-52">
+          <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+            <p className="min-w-0 flex-1">
               <output className="font-semibold text-primary">
                 {term &&
                   (active ? t("results", { index: index + 1, count: matches.length }) : t("noMatches"))}
@@ -202,7 +202,7 @@ export function Conversation({
           </div>
         </search>
       )}
-      <div className="relative min-h-44 flex-1 border-b bg-muted">
+      <div className="relative min-h-0 flex-1 border-b bg-muted">
         <section
           ref={viewport}
           aria-label={t("messages")}

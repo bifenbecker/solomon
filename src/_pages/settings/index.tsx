@@ -1,7 +1,7 @@
 "use client"
 import { useState } from "react"
 import Link from "next/link"
-import { useLocale, useTranslations } from "next-intl"
+import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
 import { Bell, Download, Languages, LogOut, MonitorSmartphone } from "lucide-react"
 import { toast } from "sonner"
@@ -12,6 +12,7 @@ import { installApp, useInstallation } from "@/features/offline/installer"
 import { PushSettings } from "@/features/push"
 import { useActor } from "@/shared/session"
 import { Button, Card } from "@/shared/ui"
+import { LanguageSelector } from "@/shared/ui/language-selector"
 
 function InstallSettings() {
   const t = useTranslations("common")
@@ -46,7 +47,6 @@ export function Settings() {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
   const t = useTranslations("common")
-  const other = useLocale() === "uk" ? "ru" : "uk"
   async function logout() {
     if (busy || !confirm(t("logoutConfirm"))) return
     setBusy(true)
@@ -66,18 +66,11 @@ export function Settings() {
           <p className="text-sm text-muted-foreground">{t(actor.lawyer ? "lawyer" : "client")}</p>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 border-y py-2">
-          {t("language")}
-          <Button
-            lang={other}
-            variant="ghost"
-            onClick={() => {
-              document.cookie = `locale=${other}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`
-              location.reload()
-            }}
-          >
-            <Languages />
-            {other === "uk" ? "Українська" : "Русский"}
-          </Button>
+          <span className="flex items-center gap-2 font-medium">
+            <Languages className="size-5 text-primary" aria-hidden="true" />
+            {t("language")}
+          </span>
+          <LanguageSelector />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline">

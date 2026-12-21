@@ -26,7 +26,8 @@ function Registry({ item }: { item: CaseItem }) {
   const sync = useMutation({
     mutationFn: () => syncCase(item.id),
     onSuccess(result) {
-      if (result.matched) toast.success(t(result.updated ? "synced" : "unchanged"))
+      if (result.status === "updated" || result.status === "unchanged")
+        toast.success(t(result.status === "updated" ? "synced" : "unchanged"))
       void refresh("cases", "calendar", "registry")
     },
   })
@@ -62,9 +63,9 @@ function Registry({ item }: { item: CaseItem }) {
             {t("registryError")}
           </p>
         )}
-        {sync.data && !sync.data.matched && (
+        {(sync.data?.status === "missing" || sync.data?.status === "ambiguous") && (
           <output className="block text-sm text-warning">
-            {t(sync.data.ambiguous ? "ambiguous" : "unmatched")}
+            {t(sync.data.status === "ambiguous" ? "ambiguous" : "unmatched")}
           </output>
         )}
       </Card>
