@@ -7,11 +7,54 @@ import { Shell } from "@/widgets/shell"
 import { toast } from "sonner"
 import { OfflineSync, clearOffline } from "@/features/offline"
 import { invalidate } from "@/features/offline/storage"
+import { offlineSection } from "@/features/offline/section"
 
 export function Workspace({ actor, children }: { actor: Actor; children: ReactNode }) {
   const cache = useQueryClient()
   const t = useTranslations("common")
   const [disconnected, setDisconnected] = useState(false)
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    const change = () => setOffline(!navigator.onLine)
+    const navigate = (event: MouseEvent) => {
+      if (
+        navigator.onLine ||
+        event.defaultPrevented ||
+        event.button ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null
+      if (
+        !(link instanceof HTMLAnchorElement) ||
+        link.origin !== location.origin ||
+        link.target ||
+        link.hasAttribute("download") ||
+        link.getAttribute("href")?.startsWith("#")
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!navigator.serviceWorker?.controller) {
+        toast.error(t("offline"))
+        return
+      }
+      if (document.querySelector("[data-unsent]") && !window.confirm(t("leaveDraft"))) return
+      location.assign(`/offline#${offlineSection(new URL(link.href))}`)
+    }
+    change()
+    window.addEventListener("online", change)
+    window.addEventListener("offline", change)
+    window.addEventListener("click", navigate, true)
+    return () => {
+      window.removeEventListener("online", change)
+      window.removeEventListener("offline", change)
+      window.removeEventListener("click", navigate, true)
+    }
+  }, [t])
   useEffect(() => {
     if (readSession("solomon-invite") && ["/", "/cases"].includes(location.pathname)) {
       location.replace("/invite")
@@ -96,10 +139,22 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     <SessionContext value={actor}>
       <Shell>
         <OfflineSync />
-        {disconnected && (
-          <output className="mb-4 block rounded-lg border border-warning bg-card p-3 text-warning">
-            {t("reconnecting")}
-          </output>
+        {offline ? (
+          <aside
+            className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-card p-3 text-sm"
+            aria-live="polite"
+          >
+            {t("offline")}
+            <a className="font-semibold text-primary underline" href="/cases">
+              {t("offlineOpen")}
+            </a>
+          </aside>
+        ) : (
+          disconnected && (
+            <output className="mb-4 block rounded-lg border border-warning bg-card p-3 text-warning">
+              {t("reconnecting")}
+            </output>
+          )
         )}
         {children}
       </Shell>

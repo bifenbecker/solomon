@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next"
 import { getLocale } from "next-intl/server"
 import { NextIntlClientProvider } from "next-intl"
+import { OfflineInstaller } from "@/features/offline/installer"
 import "./globals.css"
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -27,6 +28,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
   return (
     <html lang={locale}>
       <body>
+        <OfflineInstaller />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

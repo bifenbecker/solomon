@@ -1,9 +1,18 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocale } from "next-intl"
-import { CalendarDays, Fingerprint, FolderClosed, LockKeyhole, WifiOff } from "lucide-react"
+import {
+  CalendarDays,
+  Fingerprint,
+  FolderClosed,
+  LayoutDashboard,
+  LockKeyhole,
+  MessagesSquare,
+  WifiOff,
+} from "lucide-react"
 import { Brand, Button, Card, Textarea } from "@/shared/ui"
+import { offlineSection } from "@/features/offline/section"
 import {
   connected,
   dateTime,
@@ -17,6 +26,25 @@ import {
 } from "@/features/offline/reader"
 
 type Status = "loading" | "locked" | "working" | "expired" | "error" | "off" | "online"
+
+const sections = [
+  ["today", "today", LayoutDashboard],
+  ["cases", "caseTab", FolderClosed],
+  ["chats", "chats", MessagesSquare],
+  ["calendar", "calendarTab", CalendarDays],
+] as const
+
+type Section = (typeof sections)[number][0]
+
+function watchSection(change: () => void) {
+  window.addEventListener("hashchange", change)
+  return () => window.removeEventListener("hashchange", change)
+}
+
+function currentSection() {
+  const target = offlineSection(new URL(location.href))
+  return sections.find(([id]) => id === target)
+}
 
 type Enqueue = (caseId: string, clientId: string | undefined, text: string) => Promise<void>
 
@@ -134,9 +162,26 @@ function Composer({
   )
 }
 
-function Content({ reader, locale, enqueue }: { reader: Reader; locale: string; enqueue: Enqueue }) {
+function Content({
+  reader,
+  locale,
+  enqueue,
+  section,
+}: {
+  reader: Reader
+  locale: string
+  enqueue: Enqueue
+  section: Section
+}) {
   const { data, draft } = reader
   const t = translate(locale)
+  const date = new Intl.DateTimeFormat(locale, { timeZone: "Europe/Kyiv" })
+  const today = date.format()
+  const events =
+    section === "today"
+      ? data.events.filter((item) => date.format(new Date(item.startsAt)) === today)
+      : data.events
+  const chats = data.cards.filter((card) => card.dialogs?.length)
   return (
     <>
       <p className="text-sm text-muted-foreground">
@@ -147,14 +192,14 @@ function Content({ reader, locale, enqueue }: { reader: Reader; locale: string; 
           {t("pending", { count: data.queue.length })}
         </output>
       )}
-      <div className="grid items-start gap-4 md:grid-cols-2">
+      {(section === "today" || section === "calendar") && (
         <Card>
           <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
             <CalendarDays aria-hidden="true" className="size-5" />
-            {t("calendar")}
+            {t(section === "today" ? "today" : "calendar")}
           </h2>
           <ul className="divide-y">
-            {data.events.map((event) => (
+            {events.map((event) => (
               <li key={event.id} className="space-y-1 py-3 text-sm">
                 <time className="font-semibold" dateTime={event.startsAt}>
                   {dateTime(locale, event.startsAt)}
@@ -168,8 +213,10 @@ function Content({ reader, locale, enqueue }: { reader: Reader; locale: string; 
               </li>
             ))}
           </ul>
-          {!data.events.length && <p className="mt-3 text-sm text-muted-foreground">{t("noEvents")}</p>}
+          {!events.length && <p className="mt-3 text-sm text-muted-foreground">{t("noEvents")}</p>}
         </Card>
+      )}
+      {section === "cases" && (
         <Card>
           <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
             <FolderClosed aria-hidden="true" className="size-5" />
@@ -191,13 +238,29 @@ function Content({ reader, locale, enqueue }: { reader: Reader; locale: string; 
                     {t("deadline")}: {dateTime(locale, card.nextDeadline)}
                   </p>
                 )}
-                <Composer card={card} locale={locale} enqueue={enqueue} draft={draft} />
               </li>
             ))}
           </ul>
           {!data.cards.length && <p className="mt-3 text-sm text-muted-foreground">{t("noCases")}</p>}
         </Card>
-      </div>
+      )}
+      <Card hidden={section !== "chats"}>
+        <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
+          <MessagesSquare aria-hidden="true" className="size-5" />
+          {t("chats")}
+        </h2>
+        <ul className="divide-y">
+          {chats.map((card) => (
+            <li key={card.id} className="py-3 text-sm">
+              <h3 className="font-semibold">
+                {card.number} · {card.court}
+              </h3>
+              <Composer card={card} locale={locale} enqueue={enqueue} draft={draft} />
+            </li>
+          ))}
+        </ul>
+        {!chats.length && <p className="mt-3 text-sm text-muted-foreground">{t("noChats")}</p>}
+      </Card>
     </>
   )
 }
@@ -207,6 +270,7 @@ export function OfflinePage() {
   const t = translate(locale)
   const [status, setStatus] = useState<Status>("loading")
   const [reader, setReader] = useState<Reader>()
+  const section = useSyncExternalStore(watchSection, currentSection, () => undefined)
   const data = reader?.data
   const attempt = useRef(0)
   function cancel() {
@@ -290,7 +354,7 @@ export function OfflinePage() {
     <main
       id="solomon-offline"
       lang={locale}
-      className="mx-auto max-w-5xl space-y-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] [overflow-wrap:anywhere]"
+      className="mx-auto max-w-3xl space-y-5 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] [overflow-wrap:anywhere]"
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
@@ -305,10 +369,35 @@ export function OfflinePage() {
         <WifiOff aria-hidden="true" className="size-5" />
         {t("title")}
       </h1>
+      {status !== "online" && (
+        <nav
+          aria-label={t("title")}
+          className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-4 gap-1 border-t bg-card p-1 pb-[max(.25rem,env(safe-area-inset-bottom))] sm:static sm:rounded-xl sm:border"
+        >
+          {sections.map(([id, label, Icon]) => (
+            <a
+              href={`#${id}`}
+              key={id}
+              aria-current={section?.[0] === id ? "page" : undefined}
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-muted-foreground aria-[current=page]:bg-secondary aria-[current=page]:font-bold aria-[current=page]:text-primary"
+              onClick={() => window.scrollTo(0, 0)}
+            >
+              <Icon aria-hidden="true" className="size-5" />
+              {t(label)}
+            </a>
+          ))}
+        </nav>
+      )}
+      {!section && status !== "loading" && status !== "online" && (
+        <output className="block">{t("onlineOnly")}</output>
+      )}
       {reader ? (
-        <Content reader={reader} locale={locale} enqueue={enqueue} />
+        <Content reader={reader} locale={locale} enqueue={enqueue} section={section?.[0] ?? "cases"} />
       ) : (
         <Card className="max-w-xl space-y-4">
+          {section && status !== "online" && (
+            <h2 className="text-xl font-semibold text-primary">{t(section[1])}</h2>
+          )}
           <output className="block">{t(status)}</output>
           <div className="flex flex-wrap gap-2">
             {(status === "locked" || status === "error") && (
@@ -318,7 +407,17 @@ export function OfflinePage() {
               </Button>
             )}
             <Button variant="outline" asChild>
-              <a href="/settings#offline">{t("reconnect")}</a>
+              <a
+                href="/settings#offline"
+                onClick={(event) => {
+                  if (location.pathname === "/settings") {
+                    event.preventDefault()
+                    location.reload()
+                  }
+                }}
+              >
+                {t("reconnect")}
+              </a>
             </Button>
           </div>
         </Card>

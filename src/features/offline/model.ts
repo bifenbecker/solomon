@@ -13,7 +13,7 @@ import {
 import { checkActor, replay, snapshot, type Approval, type QueueEvent } from "./sync"
 
 type State = {
-  status: "loading" | "unsupported" | "off" | "locked" | "ready" | "changed" | "failed"
+  status: "loading" | "unsupported" | "unprepared" | "off" | "locked" | "ready" | "changed" | "failed"
   busy: boolean
   checkedAt: number
   count: number
@@ -75,9 +75,9 @@ export async function inspect(actor: Actor) {
   update({ status: row ? "locked" : "off" })
 }
 
-export function unsupported() {
+export function unsupported(status: "unsupported" | "unprepared" = "unsupported") {
   lock()
-  update({ status: "unsupported" })
+  update({ status })
 }
 
 function active(current: Session) {
