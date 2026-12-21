@@ -102,7 +102,6 @@ function messages(ru: boolean) {
     event_changed: calendar.changed,
     duplicate_event: calendar.duplicate,
     invalid_event: ru ? "Проверьте тип события, дату и время." : "Перевірте тип події, дату й час.",
-    push_unavailable: calendar.pushError,
     apple_push_unavailable: calendar.applePushUnavailable,
     subscription_conflict: ru
       ? "Подписка уже используется. Отключите уведомления в браузере и подключите заново."

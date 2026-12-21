@@ -1,8 +1,8 @@
 import { sendNotification } from "web-push"
-import { config } from "../config.ts"
+import { getConfig, getVapidPrivateKey } from "../config.ts"
 import { query } from "../db.ts"
 import { describeNotice, type Notice } from "./notice.ts"
-import { endpointSchema, pushKey, quietEnd, quietStart } from "./subscriptions.ts"
+import { endpointSchema } from "./subscriptions.ts"
 
 const batchSize = 24
 const pushEligible = `n.read_at IS NULL AND n.created_at > now()-interval '24 hours'
@@ -22,6 +22,7 @@ type Delivery = Notice & {
 }
 
 async function deliver(row: Delivery) {
+  const config = getConfig()
   const discard = () =>
     query("DELETE FROM push_subscriptions WHERE id=$1 AND endpoint=$2", [
       row.subscription_id,
@@ -51,7 +52,7 @@ async function deliver(row: Delivery) {
         vapidDetails: {
           subject: config.vapidSubject,
           publicKey: config.vapidPublicKey,
-          privateKey: config.vapidPrivateKey,
+          privateKey: getVapidPrivateKey(),
         },
       },
     )
@@ -106,7 +107,6 @@ export async function runReminders(): Promise<void> {
        SELECT 1 FROM visible_notifications n WHERE n.id=p.notification_id AND ${pushEligible}
      )`,
   )
-  if (!pushKey()) return
   while (performance.now() < deadline) {
     const rows = await claimBatch()
     await Promise.all(rows.map(deliver))
@@ -143,6 +143,6 @@ function claimBatch() {
        available_at=now() + interval '2 minutes' * (2 ^ p.attempts)
      FROM jobs j WHERE p.notification_id=j.notification_id AND p.subscription_id=j.subscription_id
      RETURNING j.*`,
-    [quietStart, quietEnd, batchSize],
+    [getConfig().quietStart, getConfig().quietEnd, batchSize],
   )
 }

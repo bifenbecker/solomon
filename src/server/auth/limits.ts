@@ -1,11 +1,11 @@
 import { createHmac } from "node:crypto"
 import { isIP } from "node:net"
-import { config } from "../config.ts"
+import { getAuthSecret } from "../config.ts"
 import { query } from "../db.ts"
 import { HttpError } from "../errors.ts"
 
 function bucket(key: string) {
-  return createHmac("sha256", config.authSecret).update(`auth:${key}`).digest("hex")
+  return createHmac("sha256", getAuthSecret()).update(`auth:${key}`).digest("hex")
 }
 
 export async function checkDenials(userId: string) {

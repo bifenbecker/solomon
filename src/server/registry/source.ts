@@ -1,14 +1,5 @@
 import { z } from "zod"
-
-export const registryConfig = z
-  .object({
-    REGISTRY_INTERVAL_MINUTES: z.coerce.number().int().min(15).max(1440).default(360),
-    REGISTRY_COOLDOWN_MINUTES: z.coerce.number().int().min(5).max(1440).default(15),
-    REGISTRY_DOWNLOAD_MB: z.coerce.number().int().min(1).max(4095).default(2048),
-    REGISTRY_EXPANDED_MB: z.coerce.number().int().min(1).max(8192).default(8192),
-    REGISTRY_TIMEOUT_MINUTES: z.coerce.number().int().min(5).max(180).default(90),
-  })
-  .parse(process.env)
+import { getConfig } from "../config.ts"
 
 const agency = "b5ee25dd-1516-4a2a-a9cb-7afb5e8ec61a"
 export const datasets = {
@@ -25,7 +16,7 @@ const resource = z.object({
     .number()
     .int()
     .positive()
-    .max(registryConfig.REGISTRY_DOWNLOAD_MB * 1048576),
+    .refine((size) => size <= getConfig().registry.downloadBytes),
   last_modified: z.iso.datetime({ local: true }),
 })
 const dataset = z.object({

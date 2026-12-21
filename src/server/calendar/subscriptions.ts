@@ -1,12 +1,8 @@
 import { z } from "zod"
 import type { Actor } from "../access.ts"
-import { config } from "../config.ts"
+import { getConfig } from "../config.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
-
-const hour = z.coerce.number().int().min(0).max(23)
-export const quietStart = hour.parse(process.env.PUSH_QUIET_START ?? 22)
-export const quietEnd = hour.parse(process.env.PUSH_QUIET_END ?? 8)
 
 export const endpointSchema = z
   .string()
@@ -28,32 +24,28 @@ const subscription = z.object({
   previousEndpoint: endpointSchema.optional(),
 })
 
-export function pushKey() {
-  return config.vapidPublicKey && config.vapidSubject ? config.vapidPublicKey : null
-}
-
 export async function pushStatus(actor: Actor, sessionId: string | null) {
   if (!sessionId) throw new HttpError(401, "unauthorized")
+  const config = getConfig()
   const [sub] = await query<{ endpoint: string; locale: string }>(
     "SELECT endpoint,locale FROM push_subscriptions WHERE user_id=$1 AND device_id=$2 AND session_id=$3",
     [actor.id, actor.deviceId, sessionId],
   )
   return {
-    publicKey: pushKey(),
+    publicKey: config.vapidPublicKey,
     endpoint: sub?.endpoint ?? null,
     locale: sub?.locale ?? null,
-    quietStart,
-    quietEnd,
+    quietStart: config.quietStart,
+    quietEnd: config.quietEnd,
   }
 }
 
 export async function subscribe(actor: Actor, sessionId: string | null, data: unknown) {
   if (!sessionId) throw new HttpError(401, "unauthorized")
-  if (!pushKey()) throw new HttpError(503, "push_unavailable")
   const { endpoint, keys, locale, previousEndpoint } = subscription.parse(data)
   if (
     new URL(endpoint).hostname === "web.push.apple.com" &&
-    /\.invalid(?=[:/?#]|$)/i.test(config.vapidSubject)
+    /\.invalid(?=[:/?#]|$)/i.test(getConfig().vapidSubject)
   )
     throw new HttpError(503, "apple_push_unavailable")
   await transaction(async (q) => {
