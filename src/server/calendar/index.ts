@@ -1,4 +1,4 @@
-import { sendNotification } from "web-push"
+import { generateRequestDetails } from "web-push"
 import { getConfig, getVapidPrivateKey } from "../config.ts"
 import { query } from "../db.ts"
 import { describeNotice, type Notice } from "./notice.ts"
@@ -17,7 +17,9 @@ type Delivery = Notice & {
   auth: string
   p256dh: string
   locale: "uk" | "ru"
-  urgent: boolean
+  priority: boolean
+  createdAt: Date
+  attempt: number
   ttl: number
 }
 
@@ -37,8 +39,11 @@ async function deliver(row: Delivery) {
     body: describeNotice(row, row.locale).title,
     url: "/notifications",
   })
+  const urgency = row.priority ? "high" : "normal"
+  let response: Response
+  let started: number
   try {
-    await sendNotification(
+    const request = generateRequestDetails(
       {
         endpoint: row.endpoint,
         keys: { auth: row.auth, p256dh: row.p256dh },
@@ -47,8 +52,7 @@ async function deliver(row: Delivery) {
       {
         TTL: row.ttl,
         topic: row.notification_id.replaceAll("-", ""),
-        urgency: row.urgent ? "high" : "normal",
-        timeout: 8000,
+        urgency,
         vapidDetails: {
           subject: config.vapidSubject,
           publicKey: config.vapidPublicKey,
@@ -56,17 +60,34 @@ async function deliver(row: Delivery) {
         },
       },
     )
-  } catch (error) {
-    if (
-      error &&
-      typeof error === "object" &&
-      "statusCode" in error &&
-      (error.statusCode === 410 || error.statusCode === 404)
-    ) {
-      await discard()
-    }
+    started = performance.now()
+    response = await fetch(request.endpoint, {
+      method: request.method,
+      headers: request.headers,
+      body: new Uint8Array(request.body),
+      signal: AbortSignal.timeout(8000),
+      redirect: "error",
+    })
+  } catch {
+    console.warn(JSON.stringify({ event: "push.failed", attempt: row.attempt, status: null }))
     return
   }
+  void response.body?.cancel().catch(() => {})
+  if (!response.ok) {
+    const { status } = response
+    console.warn(JSON.stringify({ event: "push.failed", attempt: row.attempt, status }))
+    if (status === 410 || status === 404) await discard()
+    return
+  }
+  console.info(
+    JSON.stringify({
+      event: "push.accepted",
+      attempt: row.attempt,
+      urgency,
+      delayMs: Date.now() - row.createdAt.getTime(),
+      providerMs: Math.round(performance.now() - started),
+    }),
+  )
   await query(
     `WITH sent AS (DELETE FROM push_delivery WHERE notification_id=$1 AND subscription_id=$2 RETURNING notification_id)
      UPDATE notifications SET pushed_at=now() FROM sent WHERE id=sent.notification_id AND pushed_at IS NULL`,
@@ -75,7 +96,6 @@ async function deliver(row: Delivery) {
 }
 
 export async function runReminders(): Promise<void> {
-  const deadline = performance.now() + 50_000
   await query(
     `WITH upcoming AS (
        SELECT id,kind,case_id,user_id,starts_at,reminders,
@@ -107,17 +127,14 @@ export async function runReminders(): Promise<void> {
        SELECT 1 FROM visible_notifications n WHERE n.id=p.notification_id AND ${pushEligible}
      )`,
   )
-  while (performance.now() < deadline) {
-    const rows = await claimBatch()
-    await Promise.all(rows.map(deliver))
-    if (rows.length < batchSize) break
-  }
 }
 
-function claimBatch() {
-  return query<Delivery>(
+export async function sendPushBatch() {
+  const rows = await query<Delivery>(
     `WITH jobs AS (
-       SELECT p.notification_id,p.subscription_id,s.endpoint,s.auth,s.p256dh,s.locale,n.urgent,
+       SELECT p.notification_id,p.subscription_id,s.endpoint,s.auth,s.p256dh,s.locale,
+         n.created_at AS "createdAt",p.attempts+1 AS attempt,
+         (n.urgent OR (n.kind='message' AND n.href LIKE '/chats?%')) AS priority,
          n.kind,n.href,n.event_kind AS "eventKind",n.starts_at AS "startsAt",
          (SELECT detail FROM notifications WHERE id=n.id) AS detail,
          floor(extract(epoch FROM least(n.starts_at, n.created_at + interval '24 hours',
@@ -137,7 +154,7 @@ function claimBatch() {
          ))
          AND (n.urgent OR NOT CASE WHEN $1::integer>$2::integer
            THEN hr>=$1 OR hr<$2 ELSE hr>=$1 AND hr<$2 END)
-       ORDER BY n.urgent DESC,n.starts_at,p.available_at LIMIT $3 FOR UPDATE OF p SKIP LOCKED
+       ORDER BY n.urgent DESC,priority DESC,n.starts_at,p.available_at LIMIT $3 FOR UPDATE OF p SKIP LOCKED
      )
      UPDATE push_delivery p SET attempts=p.attempts+1,
        available_at=now() + interval '2 minutes' * (2 ^ p.attempts)
@@ -145,4 +162,7 @@ function claimBatch() {
      RETURNING j.*`,
     [getConfig().quietStart, getConfig().quietEnd, batchSize],
   )
+  const results = await Promise.allSettled(rows.map(deliver))
+  if (results.some((result) => result.status === "rejected")) console.error("Push delivery failed")
+  return rows.length === batchSize
 }
