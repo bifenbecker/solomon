@@ -115,10 +115,17 @@ function Links({
   })
 }
 
-function NavigationSheet({ tablet = false, unreadCount }: { tablet?: boolean; unreadCount?: number }) {
+function NavigationSheet({
+  lawyer,
+  tablet = false,
+  unreadCount,
+}: {
+  lawyer: boolean
+  tablet?: boolean
+  unreadCount?: number
+}) {
   const [open, setOpen] = useState(false)
   const t = useTranslations("shell")
-  const { lawyer } = useActor()
   const path = usePathname()
   const items = tablet
     ? lawyer
@@ -163,6 +170,20 @@ function NavigationSheet({ tablet = false, unreadCount }: { tablet?: boolean; un
         </nav>
       </SheetContent>
     </Sheet>
+  )
+}
+
+export function MobileNavigation({ lawyer }: { lawyer: boolean }) {
+  const t = useTranslations("shell")
+  return (
+    <nav
+      data-mobile-nav
+      aria-label={t("navigation")}
+      className="grid min-h-(--mobile-nav-height) shrink-0 auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
+    >
+      <Links items={lawyer ? lawyerTabs : clientTabs} layout="tabs" />
+      {lawyer && <NavigationSheet lawyer={lawyer} />}
+    </nav>
   )
 }
 
@@ -266,7 +287,7 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <Brand className="max-lg:gap-0 max-lg:[&>span]:sr-only" />
         </Link>
-        <NavigationSheet tablet unreadCount={unreadCount} />
+        <NavigationSheet lawyer={lawyer} tablet unreadCount={unreadCount} />
         <nav aria-label={t("navigation")} className="flex flex-col gap-6">
           <div>
             <p className={groupLabel}>{t("workspace")}</p>
@@ -307,14 +328,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
-      <nav
-        data-mobile-nav
-        aria-label={t("navigation")}
-        className="grid min-h-(--mobile-nav-height) shrink-0 auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
-      >
-        <Links items={lawyer ? lawyerTabs : clientTabs} layout="tabs" />
-        {lawyer && <NavigationSheet />}
-      </nav>
+      <MobileNavigation lawyer={lawyer} />
     </div>
   )
 }

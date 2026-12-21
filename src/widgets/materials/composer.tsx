@@ -1,6 +1,15 @@
 "use client"
 
-import { memo, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import {
+  memo,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type Ref,
+} from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileText, LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
@@ -20,6 +29,88 @@ function watchConnection(change: () => void) {
     window.removeEventListener("online", change)
     window.removeEventListener("offline", change)
   }
+}
+
+export function ComposerControls({
+  ref,
+  id,
+  kind,
+  text,
+  edit,
+  blank,
+  busy,
+  disabled,
+  action,
+}: {
+  ref?: Ref<HTMLTextAreaElement>
+  id: string
+  kind: Scope["kind"]
+  text: string
+  edit: (value: string) => void
+  blank: boolean
+  busy: boolean
+  disabled: boolean
+  action: string
+}) {
+  const t = useTranslations("materials")
+  const chat = kind === "chat"
+  const docs = kind === "documents"
+  return (
+    <>
+      {!docs && (
+        <Textarea
+          ref={ref}
+          id={id}
+          required={!chat}
+          aria-invalid={blank}
+          aria-describedby={blank ? `${id}-error` : undefined}
+          aria-label={chat ? t("message") : undefined}
+          placeholder={chat ? t("message") : undefined}
+          rows={chat ? 1 : 3}
+          className={
+            chat
+              ? "field-sizing-content max-h-[min(9rem,20cqh)] min-h-11 flex-1 resize-none rounded-3xl bg-muted/60 px-4 py-2.5 leading-5"
+              : "min-h-24"
+          }
+          value={text}
+          enterKeyHint={chat ? "send" : undefined}
+          onChange={(event) => edit(event.target.value)}
+          maxLength={8000}
+          autoComplete="off"
+          spellCheck={false}
+          readOnly={chat && busy}
+          disabled={!chat && busy}
+          onKeyDown={(event) => {
+            if (chat && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }}
+        />
+      )}
+      <Button
+        type="submit"
+        className={cn(
+          "ml-auto",
+          chat &&
+            "rounded-full disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100 disabled:inset-ring-0",
+        )}
+        size={chat ? "icon" : "default"}
+        aria-label={action}
+        title={action}
+        disabled={disabled}
+      >
+        {busy ? (
+          <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
+        ) : docs ? (
+          <Upload aria-hidden="true" />
+        ) : (
+          <Send className={chat ? "size-5" : undefined} aria-hidden="true" />
+        )}
+        {!chat && action}
+      </Button>
+    </>
+  )
 }
 
 export const Composer = memo(function Composer({
@@ -197,58 +288,17 @@ export const Composer = memo(function Composer({
             </Button>
           </>
         )}
-        {!docs && (
-          <Textarea
-            ref={message}
-            id={textId}
-            required={!chat}
-            aria-invalid={blankNote}
-            aria-describedby={blankNote ? `${textId}-error` : undefined}
-            aria-label={chat ? t("message") : undefined}
-            placeholder={chat ? t("message") : undefined}
-            rows={chat ? 1 : 3}
-            className={
-              chat
-                ? "field-sizing-content max-h-[min(9rem,20cqh)] min-h-11 flex-1 resize-none rounded-3xl bg-muted/60 px-4 py-2.5 leading-5"
-                : "min-h-24"
-            }
-            value={text}
-            enterKeyHint={chat ? "send" : undefined}
-            onChange={(event) => edit(event.target.value)}
-            maxLength={8000}
-            autoComplete="off"
-            spellCheck={false}
-            readOnly={chat && busy}
-            disabled={!chat && busy}
-            onKeyDown={(event) => {
-              if (chat && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-          />
-        )}
-        <Button
-          type="submit"
-          className={cn(
-            "ml-auto",
-            chat &&
-              "rounded-full disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100 disabled:inset-ring-0",
-          )}
-          size={chat ? "icon" : "default"}
-          aria-label={action}
-          title={action}
+        <ComposerControls
+          ref={message}
+          id={textId}
+          kind={scope.kind}
+          text={text}
+          edit={edit}
+          blank={blankNote}
+          busy={busy}
           disabled={blocked || !keys.data}
-        >
-          {busy ? (
-            <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
-          ) : docs ? (
-            <Upload aria-hidden="true" />
-          ) : (
-            <Send className={chat ? "size-5" : undefined} aria-hidden="true" />
-          )}
-          {!chat && action}
-        </Button>
+          action={action}
+        />
       </div>
       {docs && <p className="text-sm text-muted-foreground">{limit}</p>}
       <FieldError id={`${textId}-error`}>{blankNote && common("required")}</FieldError>

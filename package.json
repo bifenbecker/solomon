@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "bundle:mcp": "esbuild mcp/server.ts --bundle --platform=node --target=node24 --minify --banner:js=\"'Solomon MCP';\" --outfile=public/solomon-mcp.cjs",
+    "predev": "npm run bundle:mcp",
     "dev": "next dev",
+    "prebuild": "npm run bundle:mcp",
     "build": "next build",
     "start": "next start",
     "worker": "node --env-file-if-exists=.env src/server/worker.ts",
@@ -65,6 +68,7 @@
     "@types/react-dom": "19.3.0",
     "@types/unzipper": "0.10.11",
     "@types/web-push": "3.6.4",
+    "esbuild": "0.28.2",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
     "postcss": "8.5.35",

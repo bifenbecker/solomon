@@ -87,6 +87,20 @@ function Management({ item }: { item: CaseItem }) {
   )
 }
 
+export function CaseHeading({ item }: { item: CaseItem }) {
+  const t = useTranslations("cases")
+  return (
+    <div className="min-w-0 flex-1 basis-64 space-y-2 wrap-anywhere">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="font-heading text-3xl font-semibold text-primary">№ {item.number}</h1>
+        <Badge variant="secondary">{t(item.role)}</Badge>
+        {item.archivedAt && <Badge variant="warning">{t("scopeName.archive")}</Badge>}
+      </div>
+      <p className="text-muted-foreground">{item.court || t("noCourt")}</p>
+    </div>
+  )
+}
+
 const tabs = ["overview", "events", "members", "chat", "documents", "notes"] as const
 export function CasePage({ id, tab }: { id: string; tab?: string }) {
   const t = useTranslations("cases")
@@ -115,14 +129,7 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
           <header
             className={cn("flex flex-wrap items-start justify-between gap-3", chat && "max-md:hidden")}
           >
-            <div className="min-w-0 flex-1 basis-64 space-y-2 wrap-anywhere">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-heading text-3xl font-semibold text-primary">№ {item.number}</h1>
-                <Badge variant="secondary">{t(item.role)}</Badge>
-                {item.archivedAt && <Badge variant="warning">{t("scopeName.archive")}</Badge>}
-              </div>
-              <p className="text-muted-foreground">{item.court || t("noCourt")}</p>
-            </div>
+            <CaseHeading item={item} />
             {item.role !== "client" && (
               <div className="flex gap-2">
                 <Link className={buttonVariants({ variant: "outline" })} href={`/cases/${id}/edit`}>

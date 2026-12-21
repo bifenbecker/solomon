@@ -4,7 +4,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY tsconfig.json next.config.mjs postcss.config.mjs proxy.ts instrumentation.ts ./
-COPY mcp/protocol.ts ./mcp/
+COPY mcp/protocol.ts mcp/server.ts ./mcp/
 COPY public ./public
 COPY app ./app
 COPY src ./src

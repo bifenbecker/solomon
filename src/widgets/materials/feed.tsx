@@ -234,7 +234,6 @@ const Entry = memo(function Entry({
             {new Date(item.at).toLocaleString(locale, {
               dateStyle: "short",
               timeStyle: "short",
-              timeZone: "Europe/Kyiv",
             })}
           </time>
         )}
@@ -343,18 +342,15 @@ export function Feed({
   const viewport = useChat(items, opened, scope, actor.id)
   const timeline = useMemo(() => {
     if (!chat) return items.map((item) => ({ item, day: undefined, time: undefined, grouped: false }))
-    const timeZone = "Europe/Kyiv"
     const day = new Intl.DateTimeFormat(locale, {
       day: "numeric",
       month: "long",
       year: "numeric",
-      timeZone,
     })
     const clock = new Intl.DateTimeFormat(locale, {
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
-      timeZone,
     })
     let previousDay = ""
     let previousTime = 0

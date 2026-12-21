@@ -1,6 +1,6 @@
 "use client"
 
-import { useId } from "react"
+import { useEffect, useId } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { BellOff, BellRing } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
@@ -17,6 +17,7 @@ type Settings = {
   publicKey: string | null
   endpoint: string | null
   locale: string | null
+  timeZone: string | null
   quietStart: number
   quietEnd: number
 }
@@ -43,11 +44,19 @@ async function bounded<T>(operation: Promise<T>, ms = 10000): Promise<T> {
   }
 }
 
-function saveSubscription(subscription: PushSubscription, locale: string, previousEndpoint?: string) {
+function devicePreferences() {
+  return { locale: browserLocale(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+}
+
+function saveSubscription(
+  subscription: PushSubscription,
+  preferences: ReturnType<typeof devicePreferences>,
+  previousEndpoint?: string,
+) {
   return api(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...subscription.toJSON(), locale, previousEndpoint }),
+    body: JSON.stringify({ ...subscription.toJSON(), ...preferences, previousEndpoint }),
     signal: AbortSignal.timeout(10000),
   })
 }
@@ -114,15 +123,19 @@ async function status(): Promise<PushState> {
   if (!settings.endpoint) return { ...settings, registration, status: "off" }
   if (!subscription || keyChanged(subscription, settings.publicKey))
     return { ...settings, registration, status: "reconnectPush" }
-  const locale = browserLocale()
-  if (settings.locale !== locale || settings.endpoint !== subscription.endpoint) {
+  const preferences = devicePreferences()
+  if (
+    settings.locale !== preferences.locale ||
+    settings.timeZone !== preferences.timeZone ||
+    settings.endpoint !== subscription.endpoint
+  ) {
     try {
-      await saveSubscription(subscription, locale, settings.endpoint)
+      await saveSubscription(subscription, preferences, settings.endpoint)
     } catch {
       return { ...settings, registration, status: "pushStale" }
     }
   }
-  return { ...settings, registration, endpoint: subscription.endpoint, locale, status: "on" }
+  return { ...settings, registration, endpoint: subscription.endpoint, ...preferences, status: "on" }
 }
 
 async function connect(settings: PushState, confirmReplacement: () => boolean) {
@@ -176,18 +189,23 @@ function usePushStatus(background = false) {
     queryFn: () => serialized(status),
     enabled: () =>
       !background || (typeof Notification !== "undefined" && Notification.permission === "granted"),
-    notifyOnChangeProps: background ? [] : undefined,
-    refetchOnWindowFocus: (query) =>
-      typeof Notification !== "undefined" &&
-      (query.state.data?.status === "denied") !== (Notification.permission === "denied")
-        ? "always"
-        : true,
+    refetchOnWindowFocus: "always",
   })
   return { push, queryKey, locale }
 }
 
 export function PushSync() {
-  usePushStatus(true)
+  const { push } = usePushStatus(true)
+  const { data, refetch } = push
+  const timeZone = data?.timeZone
+  useEffect(() => {
+    if (!timeZone) return
+    const refresh = () => {
+      if (timeZone !== devicePreferences().timeZone) void refetch({ cancelRefetch: false })
+    }
+    window.addEventListener("focus", refresh)
+    return () => window.removeEventListener("focus", refresh)
+  }, [timeZone, refetch])
   return null
 }
 
@@ -208,6 +226,7 @@ export function PushSettings() {
             ...settings,
             endpoint: null,
             locale: null,
+            timeZone: null,
             status: settings.registration ? "off" : settings.status,
           }
         })
@@ -215,9 +234,9 @@ export function PushSettings() {
       const subscription = await action
       if (!subscription) return settings
       return serialized(async (): Promise<PushState> => {
-        const language = browserLocale()
-        await saveSubscription(subscription, language)
-        return { ...settings, endpoint: subscription.endpoint, locale: language, status: "on" }
+        const preferences = devicePreferences()
+        await saveSubscription(subscription, preferences)
+        return { ...settings, endpoint: subscription.endpoint, ...preferences, status: "on" }
       })
     },
     onSuccess: async (next, action) => {

@@ -91,7 +91,7 @@ function Registry({ item }: { item: CaseItem }) {
                         № {decision.id}
                         <ExternalLink className="size-3.5" />
                       </span>
-                      <CaseTime date={decision.date} dayOnly />
+                      <CaseTime date={decision.date} dayOnly="court" />
                     </a>
                   </li>
                 ))}
@@ -110,7 +110,7 @@ function Registry({ item }: { item: CaseItem }) {
                     className="space-y-1 py-3 text-sm wrap-anywhere"
                   >
                     <span className="text-muted-foreground">
-                      <CaseTime date={event.date} dayOnly />
+                      <CaseTime date={event.date} dayOnly="court" />
                     </span>
                     <p>{event.stage}</p>
                   </li>

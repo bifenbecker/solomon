@@ -7,5 +7,5 @@ export default getRequestConfig(async () => {
     import(`../messages/${locale}/common.json`),
     import(`../messages/${locale}/shell.json`),
   ])
-  return { locale, timeZone: "Europe/Kyiv", messages: { common: common.default, shell: shell.default } }
+  return { locale, timeZone: "UTC", messages: { common: common.default, shell: shell.default } }
 })

@@ -12,7 +12,7 @@ export default async function Page() {
   const initial = await getDeviceState(request, user.id)
   return (
     <Providers>
-      <DevicesPage key={user.id} initial={initial} name={user.name} />
+      <DevicesPage key={user.id} initial={initial} name={user.name} lawyer={user.lawyer} />
     </Providers>
   )
 }

@@ -143,7 +143,6 @@ export function InvitePage() {
                   date: new Date(preview.data.expiresAt).toLocaleString(locale, {
                     dateStyle: "medium",
                     timeStyle: "short",
-                    timeZone: "Europe/Kyiv",
                   }),
                 })}
               </p>

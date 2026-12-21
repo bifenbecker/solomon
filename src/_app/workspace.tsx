@@ -8,7 +8,6 @@ import { toast } from "sonner"
 import { OfflineSync, clearOffline } from "@/features/offline"
 import { PushSync } from "@/features/push"
 import { invalidate } from "@/features/offline/storage"
-import { offlineSection } from "@/features/offline/section"
 
 export function Workspace({
   actor: { id, deviceId, lawyer, name },
@@ -51,7 +50,7 @@ export function Workspace({
         return
       }
       if (document.querySelector("[data-unsent]") && !window.confirm(t("leaveDraft"))) return
-      location.assign(`/offline#${offlineSection(new URL(link.href))}`)
+      location.assign(link.href)
     }
     change()
     window.addEventListener("online", change)
@@ -159,9 +158,6 @@ export function Workspace({
             aria-live="polite"
           >
             {t("offline")}
-            <a className="font-semibold text-primary underline" href="/cases">
-              {t("offlineOpen")}
-            </a>
           </aside>
         ) : (
           disconnected && (

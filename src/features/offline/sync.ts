@@ -1,4 +1,3 @@
-import { TZDate } from "@date-fns/tz"
 import type { CaseItem, Member } from "@/entities/case"
 import type { Actor } from "@/shared/session"
 import { api, post } from "@/shared/api"
@@ -47,9 +46,9 @@ async function dialogs(actor: Actor, caseId: string, role: CaseItem["role"]): Pr
 
 export async function snapshot(actor: Actor, previous?: Snapshot, stale = false): Promise<Snapshot> {
   const checkedAt = Date.now()
-  const from = TZDate.tz("Europe/Kyiv")
+  const from = new Date()
   from.setHours(0, 0, 0, 0)
-  const to = new TZDate(from, "Europe/Kyiv")
+  const to = new Date(from)
   to.setDate(to.getDate() + 7)
   const range = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
   const [cases, calendar] = await Promise.all([
@@ -75,7 +74,8 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
   const cards = [...selected, ...cases.items.filter((item) => !selected.includes(item))]
     .slice(0, 10)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .map(async ({ id, number, court, stage, role, joinedAt, updatedAt, nextHearing, nextDeadline }) => {
+    .map(async (item) => {
+      const { id, number, court, stage, role, joinedAt, updatedAt, nextHearing, nextDeadline } = item
       const old = previous?.cards.find(
         (card) =>
           card.id === id &&
@@ -89,6 +89,7 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
         dialog.draft = old?.dialogs?.find((item) => item.clientId === dialog.clientId)?.draft
       }
       return {
+        item: { ...item, parties: null },
         id,
         number,
         court,
@@ -107,22 +108,27 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
         dialogs: available,
       }
     })
-  const events = calendar.items.map(async ({ id, kind, caseNumber, startsAt, court, room, title }) => {
-    let text = ""
-    if (kind === "personal" && title) {
-      const { open } = await import("@/shared/crypto")
-      text = await open(title, `calendar:${id}`, actor.id).catch(() => "")
-    }
-    return { id, kind, caseNumber, startsAt, court, room, title: text }
-  })
+  const events = calendar.items.map(
+    async ({ id, caseId, kind, caseNumber, startsAt, court, room, title }) => {
+      let text = ""
+      if (kind === "personal" && title) {
+        const { open } = await import("@/shared/crypto")
+        text = await open(title, `calendar:${id}`, actor.id).catch(() => "")
+      }
+      return { id, caseId, kind, caseNumber, startsAt, court, room, title: text }
+    },
+  )
   const [recent, appointments] = await Promise.all([Promise.all(cards), Promise.all(events)])
   await checkActor(actor)
   return {
     userId: actor.id,
+    lawyer: actor.lawyer,
+    name: actor.name,
     deviceId: actor.deviceId,
     checkedAt,
     cards: recent,
     events: appointments,
+    calendarRange: { from: from.getTime(), to: to.getTime() },
     queue: previous?.queue ?? [],
   }
 }

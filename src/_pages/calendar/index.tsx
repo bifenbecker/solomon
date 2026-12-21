@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { addDays, addMonths, format, startOfMonth } from "date-fns"
+import { addDays, addMonths, format, startOfDay, startOfMonth } from "date-fns"
 import {
   Bell,
   CalendarDays,
@@ -18,25 +18,28 @@ import {
 import Link from "next/link"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
+import type { Appointment as SavedAppointment, Snapshot } from "@/features/offline/storage"
 import { api } from "@/shared/api"
-import { useActor } from "@/shared/session"
+import { SessionContext } from "@/shared/session"
 import { Badge, Button, Card, ListSkeleton, Skeleton } from "@/shared/ui"
 import { Calendar } from "@/shared/ui/calendar"
-import { dayKey, kyiv, possibleTimes, zone, type CalendarEvent } from "./model"
+import { dayKey, possibleTimes, useDeviceZone, type CalendarEvent } from "./model"
 import { EventDialog } from "./event-dialog"
 
 type Edit = { trigger: HTMLButtonElement; event?: CalendarEvent; title?: string }
+type Item = CalendarEvent | SavedAppointment
 
-function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: Edit) => void }) {
+function Appointment({ event, onEdit }: { event: Item; onEdit?: (edit: Edit) => void }) {
   const t = useTranslations("calendar")
   const [decryptedTitle, setTitle] = useState<string | null>()
-  const title = event.userId ? decryptedTitle : null
+  const live = onEdit && "editable" in event ? event : undefined
+  const title = live ? (live.userId ? decryptedTitle : null) : event.title || null
   useEffect(() => {
-    if (event.kind !== "personal" || !event.userId) return
+    if (live?.kind !== "personal" || !live.userId) return
     let active = true
-    const author = event.userId
+    const author = live.userId
     import("@/shared/crypto")
-      .then(({ open }) => open(event.title, `calendar:${event.id}`, author))
+      .then(({ open }) => open(live.title, `calendar:${live.id}`, author))
       .then(
         (value) => {
           if (active) setTitle(value)
@@ -48,13 +51,13 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
     return () => {
       active = false
     }
-  }, [event])
+  }, [live])
   const Icon = { hearing: Landmark, deadline: Clock3, personal: LockKeyhole }[event.kind]
   const locked = event.kind === "personal" && title === null
   return (
     <li className="flex items-start gap-3 py-4">
       <time dateTime={event.startsAt} className="font-semibold tabular-nums text-primary">
-        {format(kyiv(event.startsAt), "HH:mm")}
+        {format(new Date(event.startsAt), "HH:mm")}
       </time>
       <div className="min-w-0 flex-1 space-y-1.5 wrap-anywhere">
         <div className="flex flex-wrap items-center gap-2">
@@ -62,7 +65,7 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
             <Icon aria-hidden="true" />
             {t(event.kind)}
           </Badge>
-          {event.source !== "manual" && <Badge variant="outline">{t(event.source)}</Badge>}
+          {live && live.source !== "manual" && <Badge variant="outline">{t(live.source)}</Badge>}
         </div>
         {event.kind === "personal" &&
           (title === undefined ? (
@@ -70,13 +73,18 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
           ) : (
             <p className="font-medium">{title ?? t("locked")}</p>
           ))}
-        {event.caseId && (
+        {"caseId" in event && event.caseId ? (
           <Link
+            prefetch={live ? undefined : false}
             href={`/cases/${encodeURIComponent(event.caseId)}`}
             className="block w-fit font-semibold text-primary underline-offset-4 hover:underline"
           >
             {t("caseNumber", { number: event.caseNumber ?? "" })}
           </Link>
+        ) : (
+          event.caseNumber && (
+            <p className="font-semibold text-primary">{t("caseNumber", { number: event.caseNumber })}</p>
+          )
         )}
         {(event.court || event.room) && (
           <p className="text-sm text-muted-foreground">
@@ -85,20 +93,20 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
               .join(" · ")}
           </p>
         )}
-        {event.reminders.length > 0 && (
+        {live && live.reminders.length > 0 && (
           <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
             <Bell className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>{event.reminders.map((value) => t(`before${value}`)).join(", ")}</span>
+            <span>{live.reminders.map((value) => t(`before${value}`)).join(", ")}</span>
           </p>
         )}
       </div>
-      {event.editable && (
+      {live?.editable && onEdit && (
         <Button
           variant="ghost"
           size="icon"
           aria-label={t(locked ? "viewPersonal" : "edit")}
           disabled={event.kind === "personal" && title === undefined}
-          onClick={(e) => onEdit({ trigger: e.currentTarget, event, title: title ?? undefined })}
+          onClick={(e) => onEdit({ trigger: e.currentTarget, event: live, title: title ?? undefined })}
         >
           {locked ? <Eye aria-hidden="true" /> : <Pencil aria-hidden="true" />}
         </Button>
@@ -107,28 +115,40 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
   )
 }
 
-export function CalendarPage({ initialDate, caseId }: { initialDate?: string; caseId?: string }) {
+type Props = {
+  initialDate?: string
+  caseId?: string
+  saved?: Pick<Snapshot, "events" | "calendarRange">
+}
+
+export function CalendarPage(props: Props) {
+  return useDeviceZone() ? <LocalCalendar {...props} /> : <ListSkeleton variant="calendar" />
+}
+
+function LocalCalendar({ initialDate, caseId, saved }: Props) {
   const t = useTranslations("calendar")
   const locale = useLocale()
-  const actor = useActor()
+  const actor = useContext(SessionContext)
   const [date, setDate] = useState<Date>(
-    () => possibleTimes(initialDate ?? "", "12:00")[0] ?? kyiv(new Date()),
+    () => possibleTimes(initialDate ?? "", "12:00")[0] ?? new Date(),
   )
   const [view, setView] = useState("day")
   const [editor, setEdit] = useState<Edit | "unavailable">()
   const listHeading = useRef<HTMLHeadingElement>(null)
   const edit = editor === "unavailable" ? undefined : editor
   const month = startOfMonth(date)
+  const end = startOfMonth(addMonths(month, 1))
   const from = month.toISOString()
-  const to = addMonths(month, 1).toISOString()
+  const to = end.toISOString()
   const events = useQuery({
-    queryKey: ["calendar", actor.id, from, to],
+    queryKey: ["calendar", actor?.id, from, to],
+    enabled: !saved && !!actor,
     queryFn: ({ signal }) =>
       api<{ items: CalendarEvent[] }>(`/api/calendar?${new URLSearchParams({ from, to })}`, { signal }),
   })
-  const accessDenied = ["unauthorized", "device_required", "forbidden", "not_found"].includes(
-    events.error?.message ?? "",
-  )
+  const accessDenied =
+    !saved &&
+    ["unauthorized", "device_required", "forbidden", "not_found"].includes(events.error?.message ?? "")
   const editingId = edit?.event?.id
   const editRevoked =
     editingId &&
@@ -138,27 +158,34 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
   useEffect(() => {
     if (editor === "unavailable") toast.error(t("editUnavailable"))
   }, [editor, t])
-  const days = new Map<string, CalendarEvent[]>()
-  for (const event of accessDenied ? [] : (events.data?.items ?? [])) {
-    const key = dayKey(kyiv(event.startsAt))
+  const days = new Map<string, Item[]>()
+  for (const event of saved?.events ?? (accessDenied ? [] : (events.data?.items ?? []))) {
+    const at = new Date(event.startsAt)
+    if (at < month || at >= end) continue
+    const key = dayKey(at)
     if (!days.has(key)) days.set(key, [])
     days.get(key)?.push(event)
   }
   const groups = view === "day" ? [[dayKey(date), days.get(dayKey(date)) ?? []] as const] : [...days]
+  const partial =
+    saved &&
+    (!saved.calendarRange ||
+      view === "month" ||
+      startOfDay(date).getTime() < saved.calendarRange.from ||
+      startOfDay(addDays(date, 1)).getTime() > saved.calendarRange.to)
   const label = new Intl.DateTimeFormat(locale, {
-    timeZone: zone,
     weekday: "long",
     day: "numeric",
     month: "long",
   })
   const changeDate = (value: Date) => {
-    setDate(kyiv(value))
+    setDate(value)
     setView("day")
   }
   const heading =
     view === "day"
       ? label.format(date)
-      : new Intl.DateTimeFormat(locale, { timeZone: zone, month: "long", year: "numeric" }).format(date)
+      : new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(date)
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -166,7 +193,7 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
           <h1 className="font-heading text-3xl font-semibold text-primary">{t("calendar")}</h1>
           <p className="text-sm text-muted-foreground">{t("zone")}</p>
         </div>
-        {actor.lawyer && !accessDenied && (
+        {!saved && actor?.lawyer && !accessDenied && (
           <Button onClick={(e) => setEdit({ trigger: e.currentTarget })}>
             <Plus aria-hidden="true" />
             {t("add")}
@@ -178,7 +205,6 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
           <Calendar
             mode="single"
             required
-            timeZone={zone}
             month={month}
             selected={date}
             showOutsideDays={false}
@@ -235,19 +261,22 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
               ))}
             </div>
           </div>
-          {events.isError ? (
+          {partial && days.size > 0 && (view === "month" || days.has(dayKey(date))) && (
+            <p className="py-2 text-sm text-muted-foreground">{t("partial")}</p>
+          )}
+          {!saved && events.isError ? (
             <div role="alert" className="space-y-3 py-5">
               <p>{t(accessDenied ? "accessDenied" : "loadError")}</p>
               <Button variant="outline" onClick={() => events.refetch()}>
                 {t("retry")}
               </Button>
             </div>
-          ) : events.isPending ? (
+          ) : !saved && events.isPending ? (
             <ListSkeleton variant="calendar" />
           ) : !groups.length || !groups[0][1].length ? (
             <div className="flex flex-col items-center gap-3 py-10 text-center text-muted-foreground">
               <CalendarDays className="size-8" aria-hidden="true" />
-              <p>{t("empty")}</p>
+              <p>{t(partial ? "partial" : "empty")}</p>
               {view === "day" && days.size > 0 && (
                 <Button variant="outline" onClick={() => setView("month")}>
                   {t("showMonth")}
@@ -264,7 +293,11 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
                 )}
                 <ul className="divide-y">
                   {items.map((event) => (
-                    <Appointment key={`${event.id}:${event.updatedAt}`} event={event} onEdit={setEdit} />
+                    <Appointment
+                      key={`${event.id}:${"updatedAt" in event ? event.updatedAt : "saved"}`}
+                      event={event}
+                      onEdit={saved ? undefined : setEdit}
+                    />
                   ))}
                 </ul>
               </section>
@@ -272,7 +305,7 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
           )}
         </Card>
       </div>
-      {edit && (
+      {!saved && edit && (
         <EventDialog
           event={edit.event}
           title={edit.title}

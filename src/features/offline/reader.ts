@@ -49,7 +49,9 @@ export async function readSnapshot() {
     return task
   }
   return {
-    data,
+    get data() {
+      return current
+    },
     async draft(caseId: string, clientId: string | undefined, text: string) {
       if (document.hidden || !valid(current.checkedAt) || text.length > 8000) throw new Error("locked")
       const key = JSON.stringify([caseId, clientId])

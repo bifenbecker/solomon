@@ -1,7 +1,15 @@
 import { z } from "zod"
 
+const caseNumber = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .refine((value) => !value.includes("\0"))
+const caseCursor = z.strictObject({ number: caseNumber, caseId: z.uuid() })
 export const listCases = z.strictObject({
-  number: z.string().trim().min(1).max(128).optional(),
+  number: caseNumber.optional(),
+  cursor: caseCursor.optional(),
 })
 export const listHearings = z.strictObject({ caseId: z.uuid() })
 export const proposeEvent = listHearings.extend({
@@ -16,6 +24,7 @@ export const callSchema = z.discriminatedUnion("tool", [
 ])
 
 export const caseResult = z.strictObject({
+  nextCursor: caseCursor.optional(),
   items: z.array(
     z.strictObject({
       caseId: z.uuid(),

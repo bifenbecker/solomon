@@ -93,7 +93,6 @@ export function InviteMember({ caseId }: { caseId: string }) {
               <p className="text-sm text-muted-foreground">
                 {t("expires", {
                   date: new Date(invite.data.expiresAt).toLocaleString(locale, {
-                    timeZone: "Europe/Kyiv",
                     dateStyle: "medium",
                     timeStyle: "short",
                   }),

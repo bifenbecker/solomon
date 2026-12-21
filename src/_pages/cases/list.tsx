@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
 import type { VirtualItem } from "@tanstack/react-virtual"
@@ -116,119 +116,12 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
   const filtered = !!search || Object.values(filters).some(Boolean)
   const searching = text.trim() !== search || decrypting || (local && hasNextPage && !isError)
   return (
-    <section className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
-        <div className="flex gap-2">
-          <a
-            aria-label={t("code")}
-            title={t("code")}
-            className={buttonVariants({ variant: "outline", size: "icon" })}
-            href="/invite"
-          >
-            <MailPlus />
-          </a>
-          {actor.lawyer && (
-            <Link href="/cases/new" className={buttonVariants({ className: "max-sm:px-3" })}>
-              <Plus />
-              {t("add")}
-            </Link>
-          )}
-        </div>
-      </div>
-      <Invitations />
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 basis-full sm:basis-40">
-            <Search className="pointer-events-none absolute top-3 left-3 size-5 text-muted-foreground" />
-            <Input
-              type="search"
-              value={text}
-              autoComplete="off"
-              spellCheck={false}
-              aria-label={t(actor.lawyer ? "search" : "clientSearch")}
-              placeholder={t(actor.lawyer ? "search" : "clientSearch")}
-              className="px-10 [&::-webkit-search-cancel-button]:hidden"
-              onChange={(event) => update({ text: event.target.value })}
-            />
-            {text && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="absolute top-0 right-0"
-                aria-label={t("clear")}
-                onClick={() => update({ text: "" })}
-              >
-                <X />
-              </Button>
-            )}
-          </div>
-          <CaseFilters value={filters} onChange={(filters) => update({ filters })} />
-          <SelectField
-            items={["next", "updated", "number"].map((value) => ({
-              value,
-              label: t(`sortBy.${value}`),
-            }))}
-            value={sort}
-            onValueChange={(sort) => update({ sort })}
-          >
-            <SelectTrigger
-              aria-label={t("sort")}
-              className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
-            >
-              <ArrowDownUp className="size-4 shrink-0" />
-              <SelectValue />
-            </SelectTrigger>
-          </SelectField>
-        </div>
-        {local && term.length >= 3 && !filters.court && scope !== "trash" && (
-          <CourtSuggestions
-            term={term}
-            onSelect={(court) => update({ text: "", filters: { ...filters, court } })}
-          />
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <fieldset className="flex min-w-0 flex-wrap gap-1" aria-label={t("scope")}>
-            {(["active", "archive", "trash"] as const).map((key) =>
-              key === "trash" && !actor.lawyer ? null : (
-                <button
-                  type="button"
-                  key={key}
-                  aria-pressed={key === scope}
-                  onClick={() => update({ scope: key })}
-                  className={cn(
-                    "min-h-11 rounded-lg px-3 text-sm font-medium transition-colors",
-                    key === scope
-                      ? "bg-primary text-primary-foreground"
-                      : "text-primary hover:bg-secondary",
-                  )}
-                >
-                  {t(`scopeName.${key}`)}
-                </button>
-              ),
-            )}
-          </fieldset>
-          <div className="flex flex-wrap items-center gap-2">
-            {filtered && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => update({ filters: resetFilters, text: "" })}
-              >
-                <X />
-                {t("reset")}
-              </Button>
-            )}
-            <output className="text-sm text-muted-foreground">
-              {searching
-                ? t("searching")
-                : isFetching
-                  ? t("loading")
-                  : t("shown", { count: matches.length })}
-            </output>
-          </div>
-        </div>
-      </div>
+    <CaseList
+      view={view}
+      update={update}
+      count={matches.length}
+      online={{ filters, scope, filtered, searching, isFetching, term: local ? term : "" }}
+    >
       {scope === "trash" && <p className="text-sm text-muted-foreground">{t("trashHelp")}</p>}
       {local && items.some((item) => partyText(item) === null) && (
         <output className="block text-sm text-warning">{t("partialSearch")}</output>
@@ -238,32 +131,11 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
       ) : result.isPending || ((!matches.length || !!view.offset) && searching) ? (
         <ListSkeleton variant="cases" />
       ) : !matches.length ? (
-        <Card className="flex flex-col items-center gap-3 py-12 text-center">
-          <span className="rounded-full bg-secondary p-4 text-primary">
-            <FolderOpen className="size-7" />
-          </span>
-          <h2 className="font-heading text-xl font-semibold text-primary">
-            {filtered ? t("noMatches") : t(`empty.${scope}`)}
-          </h2>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            {filtered
-              ? t("noMatchesHelp")
-              : scope === "active"
-                ? t(actor.lawyer ? "emptyHelp" : "clientEmpty")
-                : t(`emptyHelpScope.${scope}`)}
-          </p>
-          {!filtered &&
-            scope === "active" &&
-            (actor.lawyer ? (
-              <Link className={buttonVariants({ variant: "outline" })} href="/cases/new">
-                {t("add")}
-              </Link>
-            ) : (
-              <a className={buttonVariants({ variant: "outline" })} href="/invite">
-                {t("code")}
-              </a>
-            ))}
-        </Card>
+        <EmptyCases
+          title={filtered ? t("noMatches") : t(`empty.${scope}`)}
+          filtered={filtered}
+          scope={scope}
+        />
       ) : (
         <CaseRows
           key={`${query}:${term}`}
@@ -283,6 +155,190 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
           partyText={partyText}
         />
       )}
+    </CaseList>
+  )
+}
+
+export function CaseList({
+  view: { text, sort },
+  update,
+  count,
+  online,
+  children,
+}: {
+  view: Pick<View, "text" | "sort">
+  update: (patch: Partial<View>) => void
+  count: number
+  online?: {
+    filters: Filters
+    scope: Scope
+    filtered: boolean
+    searching: boolean
+    isFetching: boolean
+    term: string
+  }
+  children: ReactNode
+}) {
+  const t = useTranslations("cases")
+  const actor = useActor()
+  const { filters, scope, filtered, searching, isFetching, term } = online ?? {}
+  const placeholder = t(online && actor.lawyer ? "search" : "clientSearch")
+  return (
+    <section className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
+        {online && (
+          <div className="flex gap-2">
+            <a
+              aria-label={t("code")}
+              title={t("code")}
+              className={buttonVariants({ variant: "outline", size: "icon" })}
+              href="/invite"
+            >
+              <MailPlus />
+            </a>
+            {actor.lawyer && (
+              <Link href="/cases/new" className={buttonVariants({ className: "max-sm:px-3" })}>
+                <Plus />
+                {t("add")}
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
+      {online && <Invitations />}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-40">
+            <Search className="pointer-events-none absolute top-3 left-3 size-5 text-muted-foreground" />
+            <Input
+              type="search"
+              value={text}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={placeholder}
+              placeholder={placeholder}
+              className="px-10 [&::-webkit-search-cancel-button]:hidden"
+              onChange={(event) => update({ text: event.target.value })}
+            />
+            {text && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="absolute top-0 right-0"
+                aria-label={t("clear")}
+                onClick={() => update({ text: "" })}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          {filters && <CaseFilters value={filters} onChange={(filters) => update({ filters })} />}
+          <SelectField
+            items={["next", "updated", "number"].map((value) => ({
+              value,
+              label: t(`sortBy.${value}`),
+            }))}
+            value={sort}
+            onValueChange={(sort) => update({ sort })}
+          >
+            <SelectTrigger
+              aria-label={t("sort")}
+              className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
+            >
+              <ArrowDownUp className="size-4 shrink-0" />
+              <SelectValue />
+            </SelectTrigger>
+          </SelectField>
+        </div>
+        {filters && term && term.length >= 3 && !filters.court && scope !== "trash" && (
+          <CourtSuggestions
+            term={term}
+            onSelect={(court) => update({ text: "", filters: { ...filters, court } })}
+          />
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          {online && (
+            <fieldset className="flex min-w-0 flex-wrap gap-1" aria-label={t("scope")}>
+              {(["active", "archive", "trash"] as const).map((key) =>
+                key === "trash" && !actor.lawyer ? null : (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-pressed={key === scope}
+                    onClick={() => update({ scope: key })}
+                    className={cn(
+                      "min-h-11 rounded-lg px-3 text-sm font-medium transition-colors",
+                      key === scope
+                        ? "bg-primary text-primary-foreground"
+                        : "text-primary hover:bg-secondary",
+                    )}
+                  >
+                    {t(`scopeName.${key}`)}
+                  </button>
+                ),
+              )}
+            </fieldset>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {filtered && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => update({ filters: resetFilters, text: "" })}
+              >
+                <X />
+                {t("reset")}
+              </Button>
+            )}
+            <output className="text-sm text-muted-foreground">
+              {searching ? t("searching") : isFetching ? t("loading") : t("shown", { count })}
+            </output>
+          </div>
+        </div>
+      </div>
+      {children}
     </section>
+  )
+}
+
+export function EmptyCases({
+  title,
+  filtered,
+  scope,
+}: {
+  title: string
+  filtered?: boolean
+  scope?: Scope
+}) {
+  const t = useTranslations("cases")
+  const actor = useActor()
+  return (
+    <Card className="flex flex-col items-center gap-3 py-12 text-center">
+      <span className="rounded-full bg-secondary p-4 text-primary">
+        <FolderOpen className="size-7" />
+      </span>
+      <h2 className="font-heading text-xl font-semibold text-primary">{title}</h2>
+      {scope && (
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {filtered
+            ? t("noMatchesHelp")
+            : scope === "active"
+              ? t(actor.lawyer ? "emptyHelp" : "clientEmpty")
+              : t(`emptyHelpScope.${scope}`)}
+        </p>
+      )}
+      {!filtered &&
+        scope === "active" &&
+        (actor.lawyer ? (
+          <Link className={buttonVariants({ variant: "outline" })} href="/cases/new">
+            {t("add")}
+          </Link>
+        ) : (
+          <a className={buttonVariants({ variant: "outline" })} href="/invite">
+            {t("code")}
+          </a>
+        ))}
+    </Card>
   )
 }

@@ -5,12 +5,18 @@ import { toast } from "sonner"
 import { ApiProblem } from "@/shared/api"
 import { AppToaster } from "@/shared/ui/app-toaster"
 
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({ children, offline = false }: { children: ReactNode; offline?: boolean }) {
   const [client] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 60000, gcTime: 300000, retry: false, refetchOnWindowFocus: false },
+          queries: {
+            enabled: !offline,
+            staleTime: 60000,
+            gcTime: 300000,
+            retry: false,
+            refetchOnWindowFocus: false,
+          },
           mutations: {
             retry: false,
             onError: (error) => {

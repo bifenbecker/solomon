@@ -1,10 +1,20 @@
 import { authorizeRole, type Actor, type Role } from "./access.ts"
 import { TZDate } from "@date-fns/tz"
 import { query } from "./db.ts"
+import { HttpError } from "./errors.ts"
 import { requireLawyer } from "./registry/match.ts"
 
-export async function today(actor: Actor) {
+export async function today(actor: Actor, timeZone = "UTC") {
   requireLawyer(actor)
+  let zone: string
+  try {
+    zone = new Intl.DateTimeFormat("en", { timeZone }).resolvedOptions().timeZone
+  } catch {
+    throw new HttpError(400, "invalid_input")
+  }
+  const now = new Date()
+  const midnight = (days: number) => new Date(new TZDate(now, zone).setHours(days * 24, 0, 0, 0))
+  const nextDay = midnight(1)
   const [updates, pending, events, [hearing], [registry]] = await Promise.all([
     query<{ id: string; number: string; court: string; stage: string; updatedAt: Date; role: Role }>(
       `SELECT c.id,c.number,c.court,CASE WHEN m.role<>'client' THEN c.stage ELSE '' END AS stage,
@@ -30,36 +40,30 @@ export async function today(actor: Actor) {
       day: boolean
     }>(
       `
-      WITH bounds AS (SELECT date_trunc('day',now() AT TIME ZONE 'Europe/Kyiv') AS start)
-      SELECT e.id,e.kind,e.starts_at AS at,c.number,e.court,
-        e.starts_at < (start+interval '1 day') AT TIME ZONE 'Europe/Kyiv' AS day
-      FROM events e CROSS JOIN bounds LEFT JOIN cases c ON c.id=e.case_id
+      SELECT e.id,e.kind,e.starts_at AS at,c.number,e.court,e.starts_at < $3 AS day
+      FROM events e LEFT JOIN cases c ON c.id=e.case_id
       LEFT JOIN members m ON m.case_id=c.id AND m.user_id=$1
-      WHERE e.starts_at>=start AT TIME ZONE 'Europe/Kyiv'
-      AND e.starts_at<(start+interval '7 days') AT TIME ZONE 'Europe/Kyiv'
-      AND (e.starts_at<(start+interval '1 day') AT TIME ZONE 'Europe/Kyiv' OR e.kind='deadline')
+      WHERE e.starts_at >= $2 AND e.starts_at < $4
+      AND (e.starts_at < $3 OR e.kind='deadline')
       AND ((e.kind='personal' AND e.user_id=$1 AND e.case_id IS NULL) OR
         (m.user_id IS NOT NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL AND
          (e.kind='hearing' OR (e.kind='deadline' AND m.role IN ('lead','lawyer')))))
       ORDER BY e.starts_at,e.id`,
-      [actor.id],
+      [actor.id, midnight(0).toISOString(), nextDay.toISOString(), midnight(7).toISOString()],
     ),
     query<{ id: string; at: Date; number: string; court: string }>(
       `SELECT e.id,e.starts_at AS at,c.number,e.court
        FROM members m JOIN cases c ON c.id=m.case_id JOIN events e ON e.case_id=c.id
        WHERE m.user_id=$1 AND c.deleted_at IS NULL AND c.archived_at IS NULL
-         AND e.kind='hearing' AND e.starts_at>=now()
+         AND e.kind='hearing' AND e.starts_at >= $2
        ORDER BY e.starts_at,e.id LIMIT 1`,
-      [actor.id],
+      [actor.id, now.toISOString()],
     ),
     query<{ failed: boolean; published: Date | null }>(`SELECT phase='failed' AS failed,
       (SELECT min(published_at) FROM registry_sources WHERE source IN ('hearings','stages') HAVING count(*)=2) published FROM registry_job`),
   ])
   if (pending.length) await authorizeRole("lead", "manage")
   for (const role of new Set(updates.map((item) => item.role))) await authorizeRole(role, "read")
-  const now = new Date()
-  const nextDay = new TZDate(now, "Europe/Kyiv")
-  nextDay.setHours(24, 0, 0, 0)
   const deadline = events.find((event) => event.kind === "deadline" && event.at > now)
   return {
     now: now.toISOString(),
