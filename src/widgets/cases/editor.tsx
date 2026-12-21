@@ -126,14 +126,14 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
   })
   return (
     <form className="space-y-4" onSubmit={submit} autoComplete="off">
-      <Card className="space-y-4 sm:p-6">
+      <Card className="@container space-y-4 sm:p-6">
         <div>
           <h2 className="font-heading text-xl font-semibold text-primary">{t("details")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t("fieldsHelp")}</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
           {keys.map((key) => (
-            <Field key={key} className={key === "court" ? "sm:col-span-2" : ""}>
+            <Field key={key} className={key === "court" ? "col-span-full" : ""}>
               <Label htmlFor={key}>{t(key)}</Label>
               <Input id={key} {...register(key)} maxLength={512} aria-invalid={!!errors[key]} />
               {errors[key] && <FieldError>{t("fieldLimit")}</FieldError>}

@@ -282,7 +282,7 @@ export function PushSettings() {
   const reason = change.error?.message
   return (
     <Card className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-xl">
           {subscribed ? (
             <BellRing className="size-5 shrink-0 text-success" aria-hidden="true" />

@@ -217,14 +217,14 @@ function StatusPanel() {
       <MatchChoices />
       <section className="space-y-3">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("sources")}</h2>
-        <Card className="divide-y px-5 py-0">
+        <Card className="@container divide-y px-5 py-0">
           {names.map((name) => {
             const item = sources.find((row) => row.source === name)
             const dataset = item?.dataset ?? (name === "hearings" ? datasets.hearings : datasets.stages)
             return (
               <div
                 key={name}
-                className="grid items-center gap-2 py-4 md:grid-cols-[1.4fr_1fr_1fr] md:gap-4"
+                className="grid grid-cols-1 items-center gap-2 py-4 @2xl:grid-cols-[1.4fr_1fr_1fr] @2xl:gap-4"
               >
                 <div>
                   <a

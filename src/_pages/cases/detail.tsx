@@ -115,7 +115,9 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
       data-case-chat={chat || undefined}
       className={cn(
         "min-w-0",
-        chat ? "flex min-h-0 flex-1 flex-col overflow-hidden md:gap-2 max-md:[&>a]:hidden" : "space-y-4",
+        chat
+          ? "flex min-h-0 flex-1 flex-col overflow-hidden md:gap-2 max-md:[&>a]:hidden"
+          : "@container space-y-4",
       )}
     >
       <BackLink />
@@ -131,7 +133,7 @@ export function CasePage({ id, tab }: { id: string; tab?: string }) {
           >
             <CaseHeading item={item} />
             {item.role !== "client" && (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Link className={buttonVariants({ variant: "outline" })} href={`/cases/${id}/edit`}>
                   <PencilLine />
                   {t("edit")}

@@ -117,8 +117,8 @@ export function InvitePage() {
     setCode("")
   }
   return (
-    <main className="grid min-h-dvh place-items-center px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-      <Card className="w-full max-w-md space-y-5 sm:p-7">
+    <main className="grid min-h-dvh grid-cols-1 place-items-center px-4 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <Card className="w-full max-w-md space-y-5 wrap-anywhere sm:p-7">
         <Brand />
         <h1 className="font-heading text-3xl font-semibold text-primary">{t("invitation")}</h1>
         {code === undefined || preview.isPending || me.isPending ? (
@@ -190,7 +190,7 @@ export function InvitePage() {
           <form
             method="post"
             noValidate
-            className="grid gap-4"
+            className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
               event.preventDefault()
               check(codeInput.current?.value ?? "")
@@ -198,7 +198,7 @@ export function InvitePage() {
           >
             {scanning ? (
               <>
-                <div className="aspect-square overflow-hidden rounded-xl bg-black">
+                <div className="aspect-square w-full overflow-hidden rounded-xl bg-black">
                   <Scanner
                     onScan={(value) => check(value, true)}
                     onError={() => {

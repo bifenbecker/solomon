@@ -29,7 +29,7 @@
   --input: #798c9a;
   --ring: #1267af;
   --radius: 0.625rem;
-  --mobile-nav-height: calc(4.5rem + env(safe-area-inset-bottom));
+  --mobile-nav-height: calc(min(4.5rem, 12dvh) + env(safe-area-inset-bottom));
 }
 
 @theme inline {
@@ -80,6 +80,7 @@
 
   body {
     min-height: 100dvh;
+    overflow-wrap: anywhere;
   }
 
   html[data-chat-view],
@@ -155,8 +156,8 @@
     container: chat / size;
     position: fixed;
     inset-inline: 0;
-    top: var(--chat-top, 0px);
-    height: var(--chat-height, 100dvh);
+    top: var(--workspace-top, 0);
+    height: var(--workspace-height, 100dvh);
     min-height: 0;
     display: flex;
     overflow: hidden;
@@ -222,10 +223,36 @@
 
   @media (width < 48rem) {
     [data-workspace] {
+      container-type: size;
+      position: fixed;
+      inset-inline: 0;
+      top: var(--workspace-top, 0);
+      height: var(--workspace-height, 100dvh);
+      min-height: 0;
       display: flex;
       flex-direction: column;
-      height: 100dvh;
       overflow: hidden;
+    }
+
+    @container (height < 12rem) {
+      [data-mobile-nav] {
+        min-height: 0;
+        padding-block: 0 env(safe-area-inset-bottom);
+      }
+
+      [data-mobile-nav] > :is(a, button) {
+        min-height: min(2.75rem, 42cqh);
+        padding-block: 0;
+      }
+
+      [data-mobile-nav] svg {
+        width: min(1.375rem, 24cqh);
+        height: auto;
+      }
+
+      [data-mobile-nav] > :is(a, button) > span:last-child {
+        @apply sr-only;
+      }
     }
 
     html:not([data-chat-view]) [data-workspace-scroll] {

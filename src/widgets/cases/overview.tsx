@@ -78,7 +78,7 @@ function Registry({ item }: { item: CaseItem }) {
           <Card className="space-y-3 sm:p-5">
             <h2 className="font-heading text-xl font-semibold text-primary">{t("decisions")}</h2>
             {data.data.decisions.length ? (
-              <ul className="max-h-80 divide-y overflow-y-auto">
+              <ul className="max-h-[50dvh] divide-y overflow-y-auto">
                 {data.data.decisions.map((decision) => (
                   <li key={decision.id}>
                     <a
@@ -103,7 +103,7 @@ function Registry({ item }: { item: CaseItem }) {
           <Card className="space-y-3 sm:p-5">
             <h2 className="font-heading text-xl font-semibold text-primary">{t("history")}</h2>
             {data.data.history.length ? (
-              <ol className="max-h-80 divide-y overflow-y-auto">
+              <ol aria-label={t("history")} className="divide-y">
                 {data.data.history.map((event) => (
                   <li
                     key={`${event.date}-${event.stage}`}
@@ -134,8 +134,8 @@ export function CaseOverview({ item }: { item: CaseItem }) {
     ? (["court", "proceeding", "judge", "category", "stage", "leadName"] as const)
     : (["court", "leadName"] as const)
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Card className="flex flex-col items-start gap-3 sm:p-5 lg:col-start-2 lg:row-start-1">
+    <div className="grid grid-cols-1 items-start gap-4 wrap-anywhere @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <Card className="flex flex-col items-start gap-3 sm:p-5 @3xl:col-start-2 @3xl:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
         <NextEvent item={item} />
         <Link
@@ -146,14 +146,14 @@ export function CaseOverview({ item }: { item: CaseItem }) {
           {t("allEvents")}
         </Link>
       </Card>
-      <div className="grid min-w-0 gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-        <Card className="space-y-4 sm:p-5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">
+        <Card className="@container space-y-4 sm:p-5">
           <h2 className="font-heading text-xl font-semibold text-primary">{t("details")}</h2>
           <dl className="divide-y">
             {fields.map((key) => (
               <div
                 key={key}
-                className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(7rem,1fr)_2fr] sm:gap-4"
+                className="grid gap-1 py-3 first:pt-0 last:pb-0 @xs:grid-cols-[1fr_2fr] @xs:gap-4"
               >
                 <dt className="text-sm text-muted-foreground">{t(key)}</dt>
                 <dd className="wrap-anywhere">
@@ -189,7 +189,7 @@ export function CaseOverview({ item }: { item: CaseItem }) {
         )}
       </div>
       {lawyer && (
-        <div className="grid min-w-0 gap-4 lg:col-start-2 lg:row-start-2">
+        <div className="grid min-w-0 grid-cols-1 gap-4 @3xl:col-start-2 @3xl:row-start-2">
           <Registry item={item} />
         </div>
       )}

@@ -187,7 +187,7 @@ function LocalCalendar({ initialDate, caseId, saved }: Props) {
       ? label.format(date)
       : new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(date)
   return (
-    <div className="space-y-5">
+    <div className="@container space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-heading text-3xl font-semibold text-primary">{t("calendar")}</h1>
@@ -200,8 +200,8 @@ function LocalCalendar({ initialDate, caseId, saved }: Props) {
           </Button>
         )}
       </header>
-      <div className="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-        <Card className="space-y-3 px-2 sm:px-4">
+      <div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-[min(45%,var(--container-sm))_minmax(0,1fr)]">
+        <Card className="space-y-3 px-2 @sm:px-4">
           <Calendar
             mode="single"
             required
@@ -221,7 +221,7 @@ function LocalCalendar({ initialDate, caseId, saved }: Props) {
             </Button>
             <fieldset
               aria-label={t("calendar")}
-              className="flex min-w-0 items-center rounded-xl bg-muted p-1"
+              className="flex min-w-0 flex-wrap items-center rounded-xl bg-muted p-1"
             >
               {(["day", "month"] as const).map((value) => (
                 <Button
@@ -238,11 +238,11 @@ function LocalCalendar({ initialDate, caseId, saved }: Props) {
           </div>
         </Card>
         <Card className="py-2">
-          <div className="flex items-center justify-between gap-2 border-b py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
             <h2
               ref={listHeading}
               tabIndex={-1}
-              className="font-heading text-xl font-semibold text-primary first-letter:uppercase"
+              className="flex-1 basis-36 font-heading text-xl font-semibold text-primary first-letter:uppercase"
               aria-live="polite"
             >
               {heading}

@@ -44,9 +44,9 @@ export function EditCasePage({ id }: { id: string }) {
 function Preview({ item, onSelect }: { item: RegistryItem; onSelect: () => void }) {
   const t = useTranslations("cases")
   return (
-    <Card className="space-y-4 wrap-anywhere sm:p-6">
+    <Card className="@container space-y-4 wrap-anywhere sm:p-6">
       <h3 className="text-lg font-semibold text-primary">{item.court || t("noCourt")}</h3>
-      <dl className="grid gap-4 sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
         {(["proceeding", "judge", "category", "stage", "nextHearing"] as const).map((key) => (
           <div key={key} className="space-y-1">
             <dt className="text-sm text-muted-foreground">{t(key)}</dt>
@@ -130,7 +130,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
         </>
       ) : (
         <>
-          <Card className="sm:p-6">
+          <Card className="@container sm:p-6">
             <form
               noValidate
               className="space-y-4"
@@ -141,7 +141,7 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
             >
               <Field>
                 <Label htmlFor="case-number">{t("number")}</Label>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex flex-col gap-2 @md:flex-row">
                   <Input
                     ref={numberInput}
                     required

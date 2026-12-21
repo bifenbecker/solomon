@@ -38,7 +38,7 @@ export function Invitations() {
         <MailOpen className="size-5" />
         {t("invitations")}
       </h2>
-      <ul className="max-h-60 divide-y overflow-y-auto">
+      <ul className="max-h-[30dvh] divide-y overflow-y-auto">
         {invites.data.items.map((request) => (
           <li
             key={`${request.caseId}-${request.userId}-${request.incoming}`}

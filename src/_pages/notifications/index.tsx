@@ -132,18 +132,18 @@ export function NotificationsPage() {
     timeStyle: "short",
   })
   return (
-    <div className="space-y-5">
+    <div className="@container space-y-5">
       <h1 ref={heading} tabIndex={-1} className="font-heading text-3xl font-semibold text-primary">
         {t("notifications")}
       </h1>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <Card className="p-0">
-          <div className="@container flex items-center gap-1 border-b p-2">
+      <div className="grid grid-cols-1 items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_min(40%,var(--container-xs))]">
+        <Card className="@container p-0">
+          <div className="flex flex-wrap items-center gap-1 border-b p-2">
             {[false, true].map((value) => (
               <Button
                 key={String(value)}
                 variant={unread === value ? "secondary" : "ghost"}
-                className="min-w-11 shrink @max-xs:px-2"
+                className="shrink @max-xs:px-2"
                 aria-pressed={unread === value}
                 onClick={() => setUnread(value)}
               >
@@ -187,13 +187,13 @@ export function NotificationsPage() {
                     : item.title
                 const NoticeLink = item.href === "/devices" ? "a" : Link
                 return (
-                  <li key={item.id} className="flex items-center gap-1 px-2">
+                  <li key={item.id} className="flex items-center gap-1 px-2 @max-3xs:flex-wrap">
                     <NoticeLink
                       href={start ? `/calendar?date=${format(start, "yyyy-MM-dd")}` : item.href}
                       onClick={() => {
                         if (!item.readAt) mark.mutate(item.id)
                       }}
-                      className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-2 py-4 hover:bg-muted"
+                      className="flex min-w-0 flex-1 items-start gap-3 rounded-lg px-2 py-4 hover:bg-muted @max-3xs:basis-full @max-3xs:flex-col"
                     >
                       <Icon
                         className={`mt-0.5 size-5 shrink-0 ${item.readAt ? "text-muted-foreground" : "text-primary"}`}

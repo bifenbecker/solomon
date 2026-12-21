@@ -20,12 +20,12 @@ export function Calendar({ className, classNames, locale, ...props }: DayPickerP
       showOutsideDays
       navLayout="around"
       locale={{ ...translated, ...locale }}
-      className={cn("w-full min-w-0 text-sm tabular-nums", className)}
+      className={cn("@container w-full min-w-0 text-sm tabular-nums", className)}
       classNames={{
         months: "relative flex flex-wrap gap-6",
         month: "relative min-w-0 flex-1 basis-64",
         month_caption:
-          "flex min-h-11 items-center justify-center px-11 text-center font-heading text-lg font-semibold text-primary",
+          "flex min-h-11 items-center justify-center pt-11 text-center font-heading text-lg font-semibold wrap-anywhere text-primary @3xs:px-11 @3xs:pt-0",
         caption_label: "inline-flex items-center gap-1 capitalize",
         dropdowns: "flex flex-wrap justify-center gap-1",
         dropdown_root: "relative rounded-md px-1 focus-within:outline-2 focus-within:outline-ring",
@@ -38,7 +38,7 @@ export function Calendar({ className, classNames, locale, ...props }: DayPickerP
         week_number: "text-xs text-muted-foreground",
         day: "relative h-11 p-0 text-center",
         day_button:
-          "mx-auto flex h-11 w-full max-w-11 items-center justify-center rounded-lg font-medium transition-colors hover:bg-secondary focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2",
+          "mx-auto flex min-h-11 w-full max-w-11 items-center justify-center rounded-lg font-medium transition-colors hover:bg-secondary focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2",
         outside: "text-muted-foreground",
         today:
           "font-bold [&>button]:font-bold [&>button]:ring-1 [&>button]:ring-primary [&>button]:ring-inset",

@@ -14,9 +14,9 @@ export const DialogClose = DialogPrimitive.Close
 
 const overlay = "fixed inset-0 z-50 bg-slate-950/40 transition-opacity duration-150 starting:opacity-0"
 const panel =
-  "fixed z-50 flex min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain bg-popover p-5 text-popover-foreground shadow-panel transition duration-200 ease-out starting:opacity-0 sm:p-6"
+  "fixed z-50 flex min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain bg-popover p-[min(5vw,1.5rem)] text-popover-foreground shadow-panel transition duration-200 ease-out starting:opacity-0"
 const modal =
-  "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl starting:scale-95"
+  "top-[calc(var(--workspace-top,0px)+var(--workspace-height,100dvh)/2)] left-1/2 max-h-[min(95dvh,calc(var(--workspace-height,100dvh)-1rem))] w-[calc(100%-min(8vw,2rem))] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl starting:scale-95"
 const title = "font-heading text-2xl leading-tight font-semibold text-primary"
 const description = "text-sm leading-relaxed text-muted-foreground wrap-anywhere"
 

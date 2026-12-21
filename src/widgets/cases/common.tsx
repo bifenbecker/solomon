@@ -28,7 +28,7 @@ export function NextEvent({ item }: { item: CaseItem }) {
   if (!date) return <span className="text-sm text-muted-foreground">{t("unscheduled")}</span>
   const Icon = deadline ? Clock3 : CalendarDays
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm lg:flex-col lg:items-start">
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm @3xl:flex-col @3xl:items-start">
       <span
         className={`inline-flex items-center gap-1.5 font-medium ${deadline ? "text-warning" : "text-primary"}`}
       >
@@ -45,7 +45,7 @@ export function BackLink({ item }: { item?: CaseItem }) {
   return (
     <Link
       href={item ? `/cases/${item.id}` : "/cases"}
-      className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline"
+      className="inline-flex min-h-11 max-w-full items-center gap-2 text-sm font-medium wrap-anywhere text-primary hover:underline"
     >
       <ArrowLeft className="size-4 shrink-0" />
       {item ? `№ ${item.number}` : t("back")}
@@ -61,7 +61,7 @@ export function LoadError({ retry, message }: { retry?: () => void; message?: st
       className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-card p-4 text-sm"
     >
       <CircleAlert className="size-5 shrink-0 text-destructive" />
-      <span className="min-w-36 flex-1">{message ?? t("loadError")}</span>
+      <span className="min-w-0 flex-1 basis-36 wrap-anywhere">{message ?? t("loadError")}</span>
       {retry && (
         <Button variant="outline" onClick={retry}>
           {t("retry")}

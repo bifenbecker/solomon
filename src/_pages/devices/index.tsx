@@ -345,7 +345,7 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
         trusted && "max-md:min-h-full",
       )}
     >
-      <header className="flex items-center justify-between gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <Brand />
         <Button
           variant="ghost"

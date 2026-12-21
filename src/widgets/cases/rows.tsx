@@ -1,7 +1,12 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from "@tanstack/react-virtual"
+import {
+  defaultRangeExtractor,
+  measureElement,
+  useVirtualizer,
+  type VirtualItem,
+} from "@tanstack/react-virtual"
 import { useTranslations } from "next-intl"
 import Link from "next/link"
 import { ChevronRight, LockKeyhole, RotateCcw } from "lucide-react"
@@ -12,7 +17,7 @@ import { Button } from "@/shared/ui"
 import { CaseTime, LoadError, NextEvent } from "./common"
 
 const row =
-  "grid min-w-0 items-center gap-2 px-4 py-4 lg:grid-cols-[1.4fr_1.4fr_1fr_1.15fr_1rem] lg:gap-4 lg:px-5"
+  "min-w-0 grid-cols-1 items-center gap-2 px-4 py-4 wrap-anywhere @3xl:grid-cols-[1.4fr_1.4fr_1fr_1.15fr_auto] @3xl:gap-4 @3xl:px-5"
 
 function Row({
   item,
@@ -58,7 +63,7 @@ function Row({
   )
   if (item.deletedAt)
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 wrap-anywhere">
         {summary}
         <div className="text-sm text-muted-foreground">
           {t("deleted")} <CaseTime date={item.deletedAt} dayOnly="local" />
@@ -85,10 +90,10 @@ function Row({
       href={`/cases/${item.id}`}
       onClick={onVisit}
       prefetch={false}
-      className={`${row} group relative wrap-anywhere transition-colors hover:bg-muted focus-visible:-outline-offset-2 max-lg:pr-9`}
+      className={`${row} group relative grid transition-colors hover:bg-muted focus-visible:-outline-offset-2 @max-3xl:pr-9`}
     >
       {summary}
-      <span className="line-clamp-3 text-sm text-muted-foreground lg:text-foreground">
+      <span className="line-clamp-3 text-sm text-muted-foreground @3xl:text-foreground">
         {item.court || t("noCourt")}
       </span>
       <span className="flex min-w-0 flex-col items-start gap-1 text-sm">
@@ -97,10 +102,10 @@ function Row({
           {[t(item.role), ...item.tags.map((tag) => `#${tag}`)].join(" · ")}
         </span>
       </span>
-      <span className="max-lg:mt-1 max-lg:border-t max-lg:pt-3">
+      <span className="@max-3xl:mt-1 @max-3xl:border-t @max-3xl:pt-3">
         <NextEvent item={item} />
       </span>
-      <ChevronRight className="size-4 text-muted-foreground group-hover:text-primary max-lg:absolute max-lg:top-5 max-lg:right-3" />
+      <ChevronRight className="size-4 text-muted-foreground group-hover:text-primary @max-3xl:absolute @max-3xl:top-5 @max-3xl:right-3" />
     </Link>
   )
 }
@@ -133,14 +138,23 @@ export function CaseRows(props: { items: CaseItem[] } & (Online | { offline: tru
   const t = useTranslations("cases")
   const scroll = useRef<HTMLElement>(null)
   const [focus, setFocus] = useState("")
+  const [estimate, setEstimate] = useState(measurements?.[0]?.size ?? 0)
   const focusedIndex = focus ? items.findIndex((item) => item.id === focus) : -1
   const virtual = useVirtualizer({
-    count: items.length,
+    count: estimate ? items.length : Math.min(items.length, 1),
     getScrollElement: () => scroll.current,
     getItemKey: (index) => items[index].id,
     initialOffset,
     initialMeasurementsCache: measurements ?? [],
-    estimateSize: () => (window.matchMedia("(min-width: 1024px)").matches ? 92 : 182),
+    estimateSize: () => estimate,
+    measureElement: (node, entry, instance) => {
+      const index = instance.indexFromElement(node)
+      if (!entry && estimate && instance.targetWindow?.ResizeObserver)
+        return instance.itemSizeCache.get(items[index].id) ?? estimate
+      const height = measureElement(node, entry, instance)
+      if (height && index === 0) setEstimate(height)
+      return height
+    },
     overscan: 5,
     rangeExtractor: (range) => {
       const indices = defaultRangeExtractor(range)
@@ -163,21 +177,22 @@ export function CaseRows(props: { items: CaseItem[] } & (Online | { offline: tru
     if (nearby && hasMore && !loading && !failed) onMore?.()
   }, [nearby, hasMore, loading, failed, onMore])
   return (
-    <div className="min-w-0 lg:overflow-hidden lg:rounded-xl lg:border lg:bg-card">
+    <div className="flex min-w-0 flex-1 flex-col @3xl:overflow-clip @3xl:rounded-xl @3xl:border @3xl:bg-card">
       {!items[0]?.deletedAt && (
         <div
-          className={`${row} hidden border-b bg-muted py-3 text-xs font-medium text-muted-foreground lg:grid`}
+          className={`${row} hidden shrink-0 border-b bg-muted py-3 text-xs font-medium text-muted-foreground @3xl:grid`}
         >
           <span>{t("case")}</span>
           <span>{t("court")}</span>
           <span>{t("stageRole")}</span>
           <span>{t("upcoming")}</span>
+          <span className="size-4" />
         </div>
       )}
       <section
         ref={scroll}
         aria-label={t("title")}
-        className="max-h-[max(20rem,calc(100dvh-24rem))] overflow-y-auto lg:max-h-[max(20rem,calc(100dvh-19rem))]"
+        className="min-h-[35dvh] flex-1 overflow-y-auto [contain:size]"
       >
         <ul className="relative" style={{ height: virtual.getTotalSize() }}>
           {visible.map((index) => {
@@ -188,9 +203,9 @@ export function CaseRows(props: { items: CaseItem[] } & (Online | { offline: tru
                 data-index={index.index}
                 ref={virtual.measureElement}
                 style={{ transform: `translateY(${index.start}px)` }}
-                className="absolute inset-x-0 top-0 pb-2 lg:border-b lg:pb-0 lg:last:border-0"
+                className="absolute inset-x-0 top-0 pb-2 @3xl:border-b @3xl:pb-0 @3xl:last:border-0"
               >
-                <div className="bg-card max-lg:rounded-xl max-lg:border">
+                <div className="bg-card @max-3xl:rounded-xl @max-3xl:border">
                   <Row
                     item={item}
                     text={partyText?.(item)}
