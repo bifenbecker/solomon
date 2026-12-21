@@ -9,7 +9,17 @@ import { useLocale, useTranslations } from "next-intl"
 import { ArrowRight, ScanLine } from "lucide-react"
 import { api, post } from "@/shared/api"
 import { readSession, writeSession } from "@/shared/session"
-import { Brand, Button, Card, Field, Input, Label, Skeleton } from "@/shared/ui"
+import {
+  Brand,
+  Button,
+  Card,
+  Field,
+  FieldDescription,
+  FieldError,
+  Input,
+  Label,
+  Skeleton,
+} from "@/shared/ui"
 
 type Preview = { number: string; leadName: string; role: "lawyer" | "client"; expiresAt: string }
 const key = "solomon-invite"
@@ -21,6 +31,14 @@ function validCode(token: string) {
   )
 }
 
+function parseCode(value: string, scanned = false) {
+  const raw = value.trim()
+  const prefix = `${location.origin}/invite#`
+  const token = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+  if ((scanned && token === raw) || !validCode(token)) return ""
+  return token
+}
+
 export function InvitePage() {
   const t = useTranslations("cases")
   const locale = useLocale()
@@ -28,7 +46,8 @@ export function InvitePage() {
   const client = useQueryClient()
   const [code, setCode] = useState<string>()
   const [scanning, setScanning] = useState(false)
-  const [scanError, setScanError] = useState("")
+  const [entryError, setEntryError] = useState<"wrongInvite" | "noCamera" | "codeFormatError">()
+  const codeInput = useRef<HTMLInputElement>(null)
   const initialized = useRef(false)
   const me = useQuery({
     queryKey: ["invite", "actor"],
@@ -43,19 +62,24 @@ export function InvitePage() {
   const { mutate: verify } = preview
   function check(value: string, scanned = false) {
     setScanning(false)
-    const raw = value.trim()
-    const prefix = `${location.origin}/invite#`
-    const token = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
-    if ((scanned && token === raw) || !validCode(token)) {
-      setScanError(t("wrongInvite"))
+    const token = parseCode(value, scanned)
+    if (!token) {
+      setEntryError(scanned ? "wrongInvite" : "codeFormatError")
+      if (!scanned) codeInput.current?.focus()
       return
     }
-    setScanError("")
+    setEntryError(undefined)
     setCode(token)
     verify(token)
   }
   const invalid =
     preview.error?.message === "invalid_invite" || preview.error?.message === "invalid_input"
+  const formatError = entryError === "codeFormatError"
+  const fieldError = formatError
+    ? t("codeFormatError")
+    : preview.isError
+      ? t(invalid ? "previewError" : "loadError")
+      : ""
   const accept = useMutation({
     mutationFn: () => post("/api/invites/accept", { code }),
     onSuccess() {
@@ -73,7 +97,7 @@ export function InvitePage() {
       initialized.current = true
       if (hash) {
         setScanning(false)
-        setScanError("")
+        setEntryError(undefined)
         history.replaceState(history.state, "", location.pathname)
         writeSession(key)
       }
@@ -82,7 +106,7 @@ export function InvitePage() {
         writeSession(key)
         clearPreview()
         setCode("")
-        setScanError(t("wrongInvite"))
+        setEntryError("wrongInvite")
         return
       }
       setCode(initial)
@@ -91,7 +115,7 @@ export function InvitePage() {
     openInvitation()
     window.addEventListener("hashchange", openInvitation)
     return () => window.removeEventListener("hashchange", openInvitation)
-  }, [verify, clearPreview, t])
+  }, [verify, clearPreview])
   useEffect(() => {
     if (invalid) writeSession(key)
     else if (code && (preview.data || preview.isError)) writeSession(key, code)
@@ -101,7 +125,7 @@ export function InvitePage() {
     preview.reset()
     accept.reset()
     setScanning(false)
-    setScanError("")
+    setEntryError(undefined)
     setCode("")
   }
   return (
@@ -177,10 +201,12 @@ export function InvitePage() {
           </>
         ) : (
           <form
+            method="post"
+            noValidate
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              check(String(new FormData(event.currentTarget).get("code") || ""))
+              check(codeInput.current?.value ?? "")
             }}
           >
             {scanning ? (
@@ -190,7 +216,7 @@ export function InvitePage() {
                     onScan={(value) => check(value, true)}
                     onError={() => {
                       setScanning(false)
-                      setScanError(t("noCamera"))
+                      setEntryError("noCamera")
                     }}
                   />
                 </div>
@@ -204,7 +230,8 @@ export function InvitePage() {
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  setScanError("")
+                  if (preview.isError) clearPreview()
+                  setEntryError(undefined)
                   setScanning(true)
                 }}
               >
@@ -212,14 +239,15 @@ export function InvitePage() {
                 {t("scanInvite")}
               </Button>
             )}
-            {scanError && (
+            {entryError && !formatError && (
               <p className="text-sm text-destructive" role="alert">
-                {scanError}
+                {t(entryError)}
               </p>
             )}
             <Field className={scanning ? "hidden" : undefined}>
               <Label htmlFor="code">{t("code")}</Label>
               <Input
+                ref={codeInput}
                 id="code"
                 name="code"
                 defaultValue={code}
@@ -230,14 +258,18 @@ export function InvitePage() {
                 placeholder="ABCDE-23456"
                 spellCheck={false}
                 maxLength={512}
-                aria-invalid={invalid}
-                aria-describedby={preview.isError ? "invite-error" : undefined}
+                onChange={(event) => {
+                  if (preview.isError) clearPreview()
+                  if (entryError || invalid) {
+                    const malformed = (formatError || invalid) && !parseCode(event.currentTarget.value)
+                    setEntryError(malformed ? "codeFormatError" : undefined)
+                  }
+                }}
+                aria-invalid={formatError || invalid}
+                aria-describedby={fieldError ? "invite-hint invite-error" : "invite-hint"}
               />
-              {preview.isError && (
-                <p id="invite-error" className="text-sm text-destructive" role="alert">
-                  {t(invalid ? "previewError" : "loadError")}
-                </p>
-              )}
+              <FieldDescription id="invite-hint">{t("codeHint")}</FieldDescription>
+              <FieldError id="invite-error">{fieldError}</FieldError>
             </Field>
             {!scanning && (
               <Button>

@@ -98,16 +98,19 @@ export function CaseEditor({ number, item, preview, parties }: Props) {
       return
     }
     const changedMatch = fields.includes("court") || fields.includes("proceeding")
+    let description: string | undefined
     if (values.tracking && (!item?.tracking || changedMatch)) {
       try {
         const result = await syncCase(id, changedMatch ? undefined : preview)
-        if (result.ambiguous) toast.warning(t("ambiguous"))
+        if (result.ambiguous) description = t("ambiguous")
       } catch {
-        toast.warning(t("syncLater"))
+        description = t("syncLater")
       }
     }
     void refresh("cases", "registry", "calendar")
-    toast.success(t(item ? "saved" : "created"))
+    const title = t(item ? "saved" : "created")
+    if (description) toast.info(title, { description, duration: 8000 })
+    else toast.success(title)
     router.replace(`/cases/${id}`)
   })
   return (

@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   Clock3,
+  FileText,
   FolderSync,
   LockKeyhole,
   MessageCircle,
@@ -22,7 +23,7 @@ import { toast } from "sonner"
 import { PushSettings } from "@/features/push"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card, Skeleton } from "@/shared/ui"
+import { Badge, Button, Card, ListSkeleton } from "@/shared/ui"
 
 const icons = {
   invite: UserPlus,
@@ -30,6 +31,7 @@ const icons = {
   revoked: UserX,
   registry: FolderSync,
   message: MessageCircle,
+  document: FileText,
   device: MonitorSmartphone,
   mcp: LockKeyhole,
   reminder: Clock3,
@@ -38,20 +40,26 @@ const icons = {
   rejected: UserX,
   transfer: UserCheck,
   devices: MonitorSmartphone,
+  deviceAdded: MonitorSmartphone,
+  deviceRemoved: MonitorSmartphone,
+  resetRequested: LockKeyhole,
+  resetCancelled: LockKeyhole,
+  reapproval: UserPlus,
+  requestClosed: CheckCheck,
+  registryClosed: CheckCheck,
   registry_update: FolderSync,
   registry_ambiguous: FolderSync,
   registry_unmatched: FolderSync,
 }
 type Notice = {
   id: string
-  kind: string
+  label: keyof typeof icons
+  title: string
   href: string
   urgent: boolean
   createdAt: string
   readAt: string | null
-  startsAt: string | null
   minutesBefore: number | null
-  eventKind: "hearing" | "deadline" | "personal" | null
 }
 type Inbox = { items: Notice[]; nextCursor: string | null; unread: number }
 
@@ -65,7 +73,7 @@ export function NotificationsPage() {
   const list = useRef<HTMLUListElement>(null)
   const pendingFocus = useRef<{ button: HTMLButtonElement; index: number } | null>(null)
   const inbox = useInfiniteQuery({
-    queryKey: ["notifications", actor.id, "inbox", unread],
+    queryKey: ["notifications", actor.id, "inbox", locale, unread],
     initialPageParam: "",
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams()
@@ -83,8 +91,18 @@ export function NotificationsPage() {
         body: JSON.stringify(id ? { id } : { all: true }),
         keepalive: true,
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
-    onError: () => toast.error(t("markError")),
+    onSuccess: (_data, id) => {
+      if (id) toast.dismiss(`mark-read:${id}`)
+      return client.invalidateQueries({ queryKey: ["notifications"] })
+    },
+    onError: (_error, id) => {
+      if (id)
+        toast.error(t("markError"), {
+          id: `mark-read:${id}`,
+          action: { label: t("retry"), onClick: () => mark.mutate(id) },
+        })
+      else toast.error(t("markError"))
+    },
   })
   function markRead(button: HTMLButtonElement, id: string | null) {
     if (document.activeElement === button) {
@@ -141,7 +159,7 @@ export function NotificationsPage() {
             ))}
           </div>
           {inbox.isPending ? (
-            <Skeleton className="m-4 h-32" />
+            <ListSkeleton variant="notifications" />
           ) : inbox.isError && !inbox.isFetchNextPageError ? (
             <div role="alert" className="space-y-3 p-4">
               <p>{t("loadError")}</p>
@@ -157,14 +175,7 @@ export function NotificationsPage() {
           ) : (
             <ul ref={list} className="divide-y">
               {items.map((item) => {
-                const kind = Object.hasOwn(icons, item.kind)
-                  ? (item.kind as keyof typeof icons)
-                  : "other"
-                const Icon = icons[kind]
-                const title =
-                  item.eventKind && item.startsAt
-                    ? `${t(item.eventKind)} · ${formatter.format(new Date(item.startsAt))}`
-                    : t(`notice.${kind}`)
+                const Icon = icons[item.label] ?? Bell
                 const createdAt = formatter.format(new Date(item.createdAt))
                 const NoticeLink = item.href === "/devices" ? "a" : Link
                 return (
@@ -184,7 +195,7 @@ export function NotificationsPage() {
                         <p
                           className={`wrap-anywhere ${item.readAt ? "text-foreground" : "font-semibold text-primary"}`}
                         >
-                          {title}
+                          {item.title}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <time className="text-sm text-muted-foreground" dateTime={item.createdAt}>
@@ -202,7 +213,7 @@ export function NotificationsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`${t("markRead")}: ${title}, ${createdAt}`}
+                        aria-label={`${t("markRead")}: ${item.title}, ${createdAt}`}
                         disabled={mark.isPending}
                         onClick={(event) => markRead(event.currentTarget, item.id)}
                       >

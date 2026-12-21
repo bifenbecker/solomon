@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { addDays, addMonths, format, startOfMonth } from "date-fns"
 import {
@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Eye,
   Landmark,
   LockKeyhole,
   Pencil,
@@ -19,12 +20,12 @@ import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card, Skeleton } from "@/shared/ui"
+import { Badge, Button, Card, ListSkeleton, Skeleton } from "@/shared/ui"
 import { Calendar } from "@/shared/ui/calendar"
 import { dayKey, kyiv, possibleTimes, zone, type CalendarEvent } from "./model"
 import { EventDialog } from "./event-dialog"
 
-type Edit = { event?: CalendarEvent; title?: string }
+type Edit = { trigger: HTMLButtonElement; event?: CalendarEvent; title?: string }
 
 function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: Edit) => void }) {
   const t = useTranslations("calendar")
@@ -49,6 +50,7 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
     }
   }, [event])
   const Icon = { hearing: Landmark, deadline: Clock3, personal: LockKeyhole }[event.kind]
+  const locked = event.kind === "personal" && title === null
   return (
     <li className="flex items-start gap-3 py-4">
       <time dateTime={event.startsAt} className="font-semibold tabular-nums text-primary">
@@ -94,11 +96,11 @@ function Appointment({ event, onEdit }: { event: CalendarEvent; onEdit: (edit: E
         <Button
           variant="ghost"
           size="icon"
-          aria-label={t("edit")}
+          aria-label={t(locked ? "viewPersonal" : "edit")}
           disabled={event.kind === "personal" && title === undefined}
-          onClick={() => onEdit({ event, title: title ?? undefined })}
+          onClick={(e) => onEdit({ trigger: e.currentTarget, event, title: title ?? undefined })}
         >
-          <Pencil aria-hidden="true" />
+          {locked ? <Eye aria-hidden="true" /> : <Pencil aria-hidden="true" />}
         </Button>
       )}
     </li>
@@ -114,6 +116,7 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
   )
   const [view, setView] = useState("day")
   const [editor, setEdit] = useState<Edit | "unavailable">()
+  const listHeading = useRef<HTMLHeadingElement>(null)
   const edit = editor === "unavailable" ? undefined : editor
   const month = startOfMonth(date)
   const from = month.toISOString()
@@ -164,7 +167,7 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
           <p className="text-sm text-muted-foreground">{t("zone")}</p>
         </div>
         {actor.lawyer && !accessDenied && (
-          <Button onClick={() => setEdit({})}>
+          <Button onClick={(e) => setEdit({ trigger: e.currentTarget })}>
             <Plus aria-hidden="true" />
             {t("add")}
           </Button>
@@ -211,6 +214,8 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
         <Card className="py-2">
           <div className="flex items-center justify-between gap-2 border-b py-2">
             <h2
+              ref={listHeading}
+              tabIndex={-1}
               className="font-heading text-xl font-semibold text-primary first-letter:uppercase"
               aria-live="polite"
             >
@@ -238,7 +243,7 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
               </Button>
             </div>
           ) : events.isPending ? (
-            <Skeleton className="my-4 h-24" />
+            <ListSkeleton variant="calendar" />
           ) : !groups.length || !groups[0][1].length ? (
             <div className="flex flex-col items-center gap-3 py-10 text-center text-muted-foreground">
               <CalendarDays className="size-8" aria-hidden="true" />
@@ -269,9 +274,16 @@ export function CalendarPage({ initialDate, caseId }: { initialDate?: string; ca
       </div>
       {edit && (
         <EventDialog
-          {...edit}
+          event={edit.event}
+          title={edit.title}
           date={date}
           caseId={caseId}
+          restoreFocus={(changed) => {
+            const { trigger } = edit
+            // A saved or deleted appointment loses its button when the list refreshes.
+            if (trigger.isConnected && !trigger.disabled && !(changed && edit.event)) trigger.focus()
+            else listHeading.current?.focus()
+          }}
           onClose={(next) => {
             setEdit(undefined)
             if (next) changeDate(next)

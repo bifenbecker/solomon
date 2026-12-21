@@ -25,7 +25,9 @@ import {
   type Reader,
 } from "@/features/offline/reader"
 
-type Status = "loading" | "locked" | "working" | "expired" | "error" | "off" | "online"
+type Status = "loading" | "reconnecting" | "locked" | "working" | "expired" | "error" | "off" | "online"
+
+const reconnectDelays = [1000, 2500]
 
 const sections = [
   ["today", "today", LayoutDashboard],
@@ -35,6 +37,12 @@ const sections = [
 ] as const
 
 type Section = (typeof sections)[number][0]
+const onlineRoutes: Record<Section, string> = {
+  today: "/",
+  cases: "/cases",
+  chats: "/chats",
+  calendar: "/calendar",
+}
 
 function watchSection(change: () => void) {
   window.addEventListener("hashchange", change)
@@ -253,7 +261,7 @@ function Content({
           {chats.map((card) => (
             <li key={card.id} className="py-3 text-sm">
               <h3 className="font-semibold">
-                {card.number} · {card.court}
+                {[card.number, card.court?.trim()].filter(Boolean).join(" · ")}
               </h3>
               <Composer card={card} locale={locale} enqueue={enqueue} draft={draft} />
             </li>
@@ -273,8 +281,10 @@ export function OfflinePage() {
   const section = useSyncExternalStore(watchSection, currentSection, () => undefined)
   const data = reader?.data
   const attempt = useRef(0)
+  const retryTimer = useRef<number | undefined>(undefined)
   function cancel() {
     attempt.current++
+    window.clearTimeout(retryTimer.current)
   }
   function lock(next: Status = "locked") {
     cancel()
@@ -282,14 +292,28 @@ export function OfflinePage() {
     setStatus(next)
   }
   useEffect(() => {
-    const check = (reconnected = false) => {
+    const check = (reconnected = false, retry = 0) => {
       const current = ++attempt.current
       void connected(reconnected)
         .then(async (reachable) => {
-          const row = reachable ? undefined : await load()
+          if (current !== attempt.current) return
+          if (!reachable && reconnected && navigator.onLine && retry < reconnectDelays.length) {
+            retryTimer.current = window.setTimeout(() => {
+              if (current === attempt.current) check(true, retry + 1)
+            }, reconnectDelays[retry])
+            return
+          }
+          const row = await load()
           if (current !== attempt.current) return
           if (document.cookie.split("; ").includes("locale=ru")) setLocale("ru")
-          setStatus(reachable ? "online" : !row ? "off" : row.stale ? "expired" : "locked")
+          if (reachable && !row && (reconnected || location.pathname === "/offline")) {
+            const section = currentSection()
+            const target = section ? onlineRoutes[section[0]] : "/settings"
+            if (location.pathname === target) location.reload()
+            else location.replace(target)
+            return
+          }
+          setStatus(!row ? "off" : reachable ? "online" : row.stale ? "expired" : "locked")
         })
         .catch(() => {
           if (current === attempt.current) lock("error")
@@ -300,7 +324,7 @@ export function OfflinePage() {
       check()
     }
     const online = () => {
-      lock("loading")
+      lock("reconnecting")
       check(true)
     }
     const hide = () => lock()
@@ -350,6 +374,21 @@ export function OfflinePage() {
     const next = await reader.queue(caseId, clientId, text, active)
     if (active()) setReader({ ...reader, data: next })
   }
+  const reconnect = (
+    <Button variant="outline" asChild>
+      <a
+        href="/settings#offline"
+        onClick={(event) => {
+          if (location.pathname === "/settings") {
+            event.preventDefault()
+            location.reload()
+          }
+        }}
+      >
+        {t("reconnect")}
+      </a>
+    </Button>
+  )
   return (
     <main
       id="solomon-offline"
@@ -359,10 +398,13 @@ export function OfflinePage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
         {data && (
-          <Button variant="outline" onClick={() => lock()}>
-            <LockKeyhole aria-hidden="true" />
-            {t("lock")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => lock()}>
+              <LockKeyhole aria-hidden="true" />
+              {t("lock")}
+            </Button>
+            {reconnect}
+          </div>
         )}
       </header>
       <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold text-primary">
@@ -388,7 +430,7 @@ export function OfflinePage() {
           ))}
         </nav>
       )}
-      {!section && status !== "loading" && status !== "online" && (
+      {!section && status !== "loading" && status !== "reconnecting" && status !== "online" && (
         <output className="block">{t("onlineOnly")}</output>
       )}
       {reader ? (
@@ -406,19 +448,7 @@ export function OfflinePage() {
                 {t("unlock")}
               </Button>
             )}
-            <Button variant="outline" asChild>
-              <a
-                href="/settings#offline"
-                onClick={(event) => {
-                  if (location.pathname === "/settings") {
-                    event.preventDefault()
-                    location.reload()
-                  }
-                }}
-              >
-                {t("reconnect")}
-              </a>
-            </Button>
+            {reconnect}
           </div>
         </Card>
       )}

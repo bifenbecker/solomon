@@ -22,7 +22,7 @@ import {
   Badge,
   Button,
   Card,
-  Skeleton,
+  ListSkeleton,
 } from "@/shared/ui"
 import { caseLabel, type CaseSummary } from "./case"
 import { GrantForm } from "./grant"
@@ -145,7 +145,7 @@ export function McpPage() {
             </AlertDescription>
           </Alert>
         ) : !data ? (
-          <Skeleton className="h-52" />
+          <ListSkeleton variant="calendar" />
         ) : (
           <div className="min-w-0 space-y-5 wrap-anywhere">
             <Card className="sm:p-5">

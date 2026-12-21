@@ -104,11 +104,15 @@ export async function acceptInvite(actor: Actor, data: unknown) {
       [record.id, actor.id, invitation.role, invitation.number, invitation.leadName],
     )
     if (!pending) throw new HttpError(409, "already_pending")
-    await q(`INSERT INTO notifications(user_id,case_id,kind,href) VALUES ($1,$2,'request',$3)`, [
-      invitation.leadId,
-      record.id,
-      `/cases/${record.id}?tab=members`,
-    ])
+    await q(
+      `INSERT INTO notifications(user_id,case_id,kind,href,dedupe) VALUES ($1,$2,'request',$3,$4)`,
+      [
+        invitation.leadId,
+        record.id,
+        `/cases/${record.id}?tab=members`,
+        `request:${record.id}:${actor.id}`,
+      ],
+    )
     return { caseId: record.id }
   })
 }

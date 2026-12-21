@@ -1,8 +1,9 @@
 "use client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
-import { toast, Toaster } from "sonner"
+import { toast } from "sonner"
 import { ApiProblem } from "@/shared/api"
+import { AppToaster } from "@/shared/ui/app-toaster"
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -22,12 +23,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       {children}
-      <Toaster
-        position="top-center"
-        closeButton
-        theme="light"
-        toastOptions={{ className: "!font-sans" }}
-      />
+      <AppToaster />
     </QueryClientProvider>
   )
 }

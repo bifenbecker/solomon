@@ -12,6 +12,7 @@ import {
   Button,
   Card,
   Input,
+  ListSkeleton,
   Select,
   SelectContent,
   SelectItem,
@@ -23,7 +24,6 @@ import type { CaseItem } from "@/entities/case"
 import { isNumber, usePartySearch } from "@/features/cases"
 import {
   CaseFilters,
-  CaseLoading,
   CaseRows,
   CourtSuggestions,
   Invitations,
@@ -236,7 +236,7 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
       {isError && (!result.isFetchNextPageError || !matches.length) ? (
         <LoadError retry={() => result.refetch()} />
       ) : result.isPending || ((!matches.length || !!view.offset) && searching) ? (
-        <CaseLoading />
+        <ListSkeleton variant="cases" />
       ) : !matches.length ? (
         <Card className="flex flex-col items-center gap-3 py-12 text-center">
           <span className="rounded-full bg-secondary p-4 text-primary">
@@ -252,20 +252,14 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
                 ? t(actor.lawyer ? "emptyHelp" : "clientEmpty")
                 : t(`emptyHelpScope.${scope}`)}
           </p>
-          {filtered ? (
-            <Button variant="outline" onClick={() => update({ filters: resetFilters, text: "" })}>
-              {t("reset")}
+          {!filtered && scope === "active" && (
+            <Button variant="outline" asChild>
+              {actor.lawyer ? (
+                <Link href="/cases/new">{t("add")}</Link>
+              ) : (
+                <a href="/invite">{t("code")}</a>
+              )}
             </Button>
-          ) : (
-            scope === "active" && (
-              <Button variant="outline" asChild>
-                {actor.lawyer ? (
-                  <Link href="/cases/new">{t("add")}</Link>
-                ) : (
-                  <a href="/invite">{t("code")}</a>
-                )}
-              </Button>
-            )
           )}
         </Card>
       ) : (

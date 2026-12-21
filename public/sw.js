@@ -150,10 +150,10 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("push", (event) => {
   const { title, body, url } = event.data?.json() ?? {}
-  if (title !== "Solomon" || url !== "/notifications") return
+  if (title !== "Solomon" || url !== "/notifications" || typeof body !== "string" || !body.trim()) return
   event.waitUntil(
     self.registration.showNotification(title, {
-      body: body === "Новое уведомление" ? body : "Нове сповіщення",
+      body,
       icon: "/icon-192.png",
       data: { url },
     }),

@@ -8,8 +8,8 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
 import { TZDate } from "@date-fns/tz"
 import type { CaseItem } from "@/entities/case"
 import { api } from "@/shared/api"
-import { Button, Card } from "@/shared/ui"
-import { CaseLoading, CaseTime, LoadError } from "./common"
+import { Button, Card, ListSkeleton } from "@/shared/ui"
+import { CaseTime, LoadError } from "./common"
 
 type CaseEvent = {
   id: string
@@ -62,7 +62,7 @@ export function CaseEvents({ item }: { item: CaseItem }) {
       {query.isError ? (
         <LoadError retry={() => query.refetch()} />
       ) : !query.data ? (
-        <CaseLoading />
+        <ListSkeleton variant="calendar" />
       ) : query.data.items.length ? (
         <ul className="divide-y">
           {query.data.items.map((event) => (

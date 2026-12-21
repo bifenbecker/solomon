@@ -6,6 +6,7 @@ import { readSession, writeSession, SessionContext, type Actor } from "@/shared/
 import { Shell } from "@/widgets/shell"
 import { toast } from "sonner"
 import { OfflineSync, clearOffline } from "@/features/offline"
+import { PushSync } from "@/features/push"
 import { invalidate } from "@/features/offline/storage"
 import { offlineSection } from "@/features/offline/section"
 
@@ -62,7 +63,7 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     }
     if (readSession("solomon-new-account")) {
       writeSession("solomon-new-account")
-      toast(t("keyHint"), {
+      toast.info(t("keyHint"), {
         duration: 12000,
         action: { label: t("keyAction"), onClick: () => location.assign("/settings") },
       })
@@ -139,6 +140,7 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
     <SessionContext value={actor}>
       <Shell>
         <OfflineSync />
+        <PushSync />
         {offline ? (
           <aside
             className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning bg-card p-3 text-sm"

@@ -28,6 +28,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  ListSkeleton,
   Skeleton,
 } from "@/shared/ui"
 
@@ -136,7 +137,7 @@ export function GrantForm() {
       <fieldset className="min-w-0" disabled={busy}>
         <legend className="mb-2 text-sm text-muted-foreground">{t("select")}</legend>
         <div className="max-h-64 divide-y overflow-y-auto rounded-lg border px-3">
-          {cases.isPending && <Skeleton className="my-3 h-24" />}
+          {cases.isPending && <ListSkeleton variant="cases" />}
           {cases.isSuccess && !choices.length && !cases.hasNextPage && (
             <p className="py-4 text-sm text-muted-foreground">{t("emptyCases")}</p>
           )}

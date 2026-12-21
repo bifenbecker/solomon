@@ -167,12 +167,13 @@ async function reject(
   await q(`INSERT INTO notifications(user_id,kind,href) VALUES ($1,'rejected','/cases')`, [userId])
 }
 
-async function revoke(q: typeof query, id: string, userId: string) {
+async function removeMember(q: typeof query, id: string, userId: string, action: "leave" | "revoke") {
   const [removed] = await q<{ role: string }>(
     `DELETE FROM members WHERE case_id=$1 AND user_id=$2 AND role <> 'lead' RETURNING role`,
     [id, userId],
   )
   if (!removed) throw new HttpError(409, "not_removable")
+  if (action === "leave") return
   await q(
     `INSERT INTO case_requests (case_id,user_id,role,status,number,lead_name)
      SELECT c.id,$2,$3,'revoked',c.number,u.name FROM cases c
@@ -248,7 +249,7 @@ export async function changeMember(actor: Actor, id: string, data: unknown) {
         break
       case "leave":
       case "revoke":
-        await revoke(q, id, userId)
+        await removeMember(q, id, userId, action)
         break
     }
     if (action !== "reject") await q("UPDATE cases SET updated_at=clock_timestamp() WHERE id=$1", [id])

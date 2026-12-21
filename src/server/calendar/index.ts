@@ -1,6 +1,7 @@
 import { sendNotification } from "web-push"
 import { config } from "../config.ts"
 import { query } from "../db.ts"
+import { describeNotice, type Notice } from "./notice.ts"
 import { endpointSchema, pushKey, quietEnd, quietStart } from "./subscriptions.ts"
 
 const batchSize = 24
@@ -9,7 +10,7 @@ const pushEligible = `n.read_at IS NULL AND n.created_at > now()-interval '24 ho
   AND NOT EXISTS (SELECT 1 FROM notifications newer WHERE newer.event_id=n.event_id
     AND newer.user_id=n.user_id AND newer.minutes_before<n.minutes_before)`
 
-type Delivery = {
+type Delivery = Notice & {
   notification_id: string
   subscription_id: string
   endpoint: string
@@ -21,13 +22,18 @@ type Delivery = {
 }
 
 async function deliver(row: Delivery) {
+  const discard = () =>
+    query("DELETE FROM push_subscriptions WHERE id=$1 AND endpoint=$2", [
+      row.subscription_id,
+      row.endpoint,
+    ])
   if (!endpointSchema.safeParse(row.endpoint).success) {
-    await query("DELETE FROM push_subscriptions WHERE id=$1", [row.subscription_id])
+    await discard()
     return
   }
   const payload = JSON.stringify({
     title: "Solomon",
-    body: row.locale === "uk" ? "Нове сповіщення" : "Новое уведомление",
+    body: describeNotice(row, row.locale).title,
     url: "/notifications",
   })
   try {
@@ -56,7 +62,7 @@ async function deliver(row: Delivery) {
       "statusCode" in error &&
       (error.statusCode === 410 || error.statusCode === 404)
     ) {
-      await query("DELETE FROM push_subscriptions WHERE id=$1", [row.subscription_id])
+      await discard()
     }
     return
   }
@@ -112,11 +118,15 @@ function claimBatch() {
   return query<Delivery>(
     `WITH jobs AS (
        SELECT p.notification_id,p.subscription_id,s.endpoint,s.auth,s.p256dh,s.locale,n.urgent,
+         n.kind,n.href,n.event_kind AS "eventKind",n.starts_at AS "startsAt",
+         (SELECT detail FROM notifications WHERE id=n.id) AS detail,
          floor(extract(epoch FROM least(n.starts_at, n.created_at + interval '24 hours',
            now() + interval '1 hour') - now()))::integer AS ttl
        FROM push_delivery p
        JOIN visible_notifications n ON n.id=p.notification_id
        JOIN push_subscriptions s ON s.id=p.subscription_id AND s.user_id=n.user_id
+       JOIN "session" login ON login.id=s.session_id AND login."userId"=s.user_id
+         AND login.device_id=s.device_id AND login."expiresAt">now()
        JOIN devices d ON d.id=s.device_id AND d.user_id=s.user_id
        CROSS JOIN (SELECT extract(hour FROM now() AT TIME ZONE 'Europe/Kyiv') AS hr) local_time
        WHERE d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND p.available_at<=now()

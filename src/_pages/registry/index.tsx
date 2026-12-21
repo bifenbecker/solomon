@@ -7,7 +7,7 @@ import { useFormatter, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Alert, AlertDescription, Badge, Button, Card, Skeleton } from "@/shared/ui"
+import { Alert, AlertDescription, Badge, Button, Card, ListSkeleton, Skeleton } from "@/shared/ui"
 
 type Source = {
   source: string
@@ -134,9 +134,11 @@ function StatusPanel() {
   if (status.isPending)
     return (
       <div className="space-y-4">
-        <output className="sr-only">{t("loading")}</output>
-        <Skeleton className="h-28" />
-        <Skeleton className="h-64" />
+        <Card className="space-y-4">
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="h-4 w-3/4" />
+        </Card>
+        <ListSkeleton variant="documents" />
       </div>
     )
   if (status.isError)
