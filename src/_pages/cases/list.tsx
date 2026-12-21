@@ -14,9 +14,7 @@ import {
   Card,
   Input,
   ListSkeleton,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -166,7 +164,14 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
             )}
           </div>
           <CaseFilters value={filters} onChange={(filters) => update({ filters })} />
-          <Select value={sort} onValueChange={(sort) => update({ sort })}>
+          <SelectField
+            items={["next", "updated", "number"].map((value) => ({
+              value,
+              label: t(`sortBy.${value}`),
+            }))}
+            value={sort}
+            onValueChange={(sort) => update({ sort })}
+          >
             <SelectTrigger
               aria-label={t("sort")}
               className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
@@ -174,14 +179,7 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
               <ArrowDownUp className="size-4 shrink-0" />
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              {["next", "updated", "number"].map((key) => (
-                <SelectItem key={key} value={key}>
-                  {t(`sortBy.${key}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          </SelectField>
         </div>
         {local && term.length >= 3 && !filters.court && scope !== "trash" && (
           <CourtSuggestions

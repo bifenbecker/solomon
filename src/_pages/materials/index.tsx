@@ -16,9 +16,7 @@ import {
   Card,
   Input,
   ListSkeleton,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -167,22 +165,18 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
       </h1>
       {!chat && items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={selected?.id ?? ""}
+          <SelectField
+            items={choices.map((entry) => ({
+              value: entry.id,
+              label: `№ ${entry.number}${entry.court ? ` · ${entry.court}` : ""}`,
+            }))}
+            value={selected?.id ?? null}
             onValueChange={(id) => router.push(`${path}?caseId=${encodeURIComponent(id)}`)}
           >
             <SelectTrigger aria-label={t("case")} className="min-w-0 flex-auto sm:max-w-md">
               <SelectValue placeholder={t("case")} />
             </SelectTrigger>
-            <SelectContent>
-              {choices.map((entry) => (
-                <SelectItem key={entry.id} value={entry.id}>
-                  № {entry.number}
-                  {entry.court && ` · ${entry.court}`}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          </SelectField>
           {more}
         </div>
       )}
