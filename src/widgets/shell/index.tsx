@@ -1,6 +1,6 @@
 "use client"
 
-import { useLayoutEffect, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -53,9 +53,9 @@ function current(path: string, key: Destination) {
 }
 
 const tabStyle =
-  "flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
+  "flex min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1 font-heading text-xs font-medium text-muted-foreground transition-colors focus-visible:-outline-offset-2"
 const selectedTab =
-  "relative bg-secondary font-bold text-primary before:absolute before:top-0 before:h-0.5 before:w-6 before:rounded-full before:bg-primary hover:bg-secondary"
+  "relative font-bold text-primary before:absolute before:top-0 before:h-0.5 before:w-6 before:rounded-full before:bg-current"
 
 function Links({
   items,
@@ -125,6 +125,7 @@ function NavigationSheet({ tablet = false, unreadCount }: { tablet?: boolean; un
       ? [...lawyerLinks, ...services, "settings" as const]
       : [...clientLinks, "settings" as const]
     : more
+  const active = more.some((key) => current(path, key))
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       {tablet ? (
@@ -136,7 +137,10 @@ function NavigationSheet({ tablet = false, unreadCount }: { tablet?: boolean; un
           <PanelLeftOpen className="size-5" aria-hidden="true" />
         </SheetTrigger>
       ) : (
-        <SheetTrigger className={cn(tabStyle, more.some((key) => current(path, key)) && selectedTab)}>
+        <SheetTrigger
+          aria-current={active ? "true" : undefined}
+          className={cn(tabStyle, active && selectedTab)}
+        >
           <Ellipsis className="size-[1.375rem]" aria-hidden="true" />
           {t("more")}
         </SheetTrigger>
@@ -241,6 +245,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const unreadCount = useUnreadCount()
   const t = useTranslations("shell")
   const home = lawyer ? "/" : "/cases"
+  const path = usePathname()
+  const scroll = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!location.hash) scroll.current?.scrollTo(0, 0)
+  }, [path])
   return (
     <div data-workspace className="min-h-dvh md:flex">
       <a
@@ -282,24 +291,26 @@ export function Shell({ children }: { children: ReactNode }) {
           <Profile />
         </div>
       </aside>
-      <header className="flex items-center gap-1 border-b bg-card py-2 pr-3 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden print:hidden">
-        <Link href={home} className="mr-auto flex min-h-11 min-w-0 items-center rounded-lg">
-          <Brand className="gap-2 text-xl [&>svg]:size-8" />
-        </Link>
-        <MobileNotificationsLink />
-        <Profile mobile />
-      </header>
-      <main
-        id="main"
-        tabIndex={-1}
-        className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 pt-5 pb-[calc(var(--mobile-nav-height)+1.5rem)] focus:outline-none sm:px-6 sm:pt-6 md:pb-10 lg:p-8 xl:px-10 print:p-0"
-      >
-        {children}
-      </main>
+      <div ref={scroll} data-workspace-scroll className="contents">
+        <header className="flex items-center gap-1 border-b bg-card py-2 pr-3 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:hidden print:hidden">
+          <Link href={home} className="mr-auto flex min-h-11 min-w-0 items-center rounded-lg">
+            <Brand className="gap-2 text-xl [&>svg]:size-8" />
+          </Link>
+          <MobileNotificationsLink />
+          <Profile mobile />
+        </header>
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full min-w-0 max-w-[90rem] flex-1 px-4 pt-5 pb-6 focus:outline-none sm:px-6 sm:pt-6 md:pb-10 lg:p-8 xl:px-10 print:p-0"
+        >
+          {children}
+        </main>
+      </div>
       <nav
         data-mobile-nav
         aria-label={t("navigation")}
-        className="fixed inset-x-0 bottom-0 z-30 grid min-h-(--mobile-nav-height) auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
+        className="grid min-h-(--mobile-nav-height) shrink-0 auto-cols-fr grid-flow-col gap-0.5 border-t bg-card px-1 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.375rem)] md:hidden print:hidden"
       >
         <Links items={lawyer ? lawyerTabs : clientTabs} layout="tabs" />
         {lawyer && <NavigationSheet />}
