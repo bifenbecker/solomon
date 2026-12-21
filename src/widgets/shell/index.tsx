@@ -18,18 +18,10 @@ import {
   Plug,
   Settings,
 } from "lucide-react"
+import { MobileNotificationsLink, UnreadBadge, useUnreadCount } from "@/features/notifications"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
-import {
-  Brand,
-  Button,
-  buttonVariants,
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/shared/ui"
+import { Brand, Button, Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/shared/ui"
 
 const icons = {
   today: LayoutDashboard,
@@ -68,10 +60,12 @@ const selectedTab =
 function Links({
   items,
   layout,
+  unreadCount = 0,
   onSelect,
 }: {
   items: readonly Destination[]
   layout: "sidebar" | "panel" | "tabs"
+  unreadCount?: number
   onSelect?: () => void
 }) {
   const path = usePathname()
@@ -80,13 +74,16 @@ function Links({
     const Icon = icons[key]
     const DestinationLink = key === "devices" ? "a" : Link
     const active = current(path, key)
+    const count = key === "notifications" ? unreadCount : 0
+    const label = count ? t("notificationsUnread", { count }) : t(key)
     return (
       <DestinationLink
         key={key}
         onClick={onSelect}
         href={href(key)}
         aria-current={active ? "page" : undefined}
-        title={layout === "sidebar" ? t(key) : undefined}
+        aria-label={count ? label : undefined}
+        title={layout === "sidebar" ? label : undefined}
         className={
           layout === "tabs"
             ? cn(tabStyle, active && selectedTab)
@@ -99,14 +96,17 @@ function Links({
               )
         }
       >
-        <Icon
-          aria-hidden="true"
-          className={cn(
-            "size-5 shrink-0",
-            layout === "tabs" ? "size-[1.375rem]" : active ? "text-accent" : "text-muted-foreground",
-          )}
-          strokeWidth={active ? 2.2 : 1.8}
-        />
+        <span className="relative shrink-0">
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              "size-5",
+              layout === "tabs" ? "size-[1.375rem]" : active ? "text-accent" : "text-muted-foreground",
+            )}
+            strokeWidth={active ? 2.2 : 1.8}
+          />
+          <UnreadBadge count={count} />
+        </span>
         <span className={cn("max-w-full wrap-anywhere", layout === "sidebar" && "max-lg:sr-only")}>
           {t(key)}
         </span>
@@ -115,7 +115,7 @@ function Links({
   })
 }
 
-function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
+function NavigationSheet({ tablet = false, unreadCount }: { tablet?: boolean; unreadCount?: number }) {
   const [open, setOpen] = useState(false)
   const t = useTranslations("shell")
   const { lawyer } = useActor()
@@ -150,7 +150,12 @@ function NavigationSheet({ tablet = false }: { tablet?: boolean }) {
           <SheetTitle>{tablet ? t("navigation") : t("more")}</SheetTitle>
         </SheetHeader>
         <nav aria-label={t("navigation")} className="grid gap-1">
-          <Links items={items} layout="panel" onSelect={() => setOpen(false)} />
+          <Links
+            items={items}
+            layout="panel"
+            unreadCount={unreadCount}
+            onSelect={() => setOpen(false)}
+          />
         </nav>
       </SheetContent>
     </Sheet>
@@ -233,8 +238,8 @@ export function useChatViewport(view?: "list" | "thread") {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { lawyer } = useActor()
+  const unreadCount = useUnreadCount()
   const t = useTranslations("shell")
-  const path = usePathname()
   const home = lawyer ? "/" : "/cases"
   return (
     <div data-workspace className="min-h-dvh md:flex">
@@ -252,12 +257,16 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <Brand className="max-lg:gap-0 max-lg:[&>span]:sr-only" />
         </Link>
-        <NavigationSheet tablet />
+        <NavigationSheet tablet unreadCount={unreadCount} />
         <nav aria-label={t("navigation")} className="flex flex-col gap-6">
           <div>
             <p className={groupLabel}>{t("workspace")}</p>
             <div className="grid gap-1">
-              <Links items={lawyer ? lawyerLinks : clientLinks} layout="sidebar" />
+              <Links
+                items={lawyer ? lawyerLinks : clientLinks}
+                layout="sidebar"
+                unreadCount={unreadCount}
+              />
             </div>
           </div>
           {lawyer && (
@@ -277,18 +286,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Link href={home} className="mr-auto flex min-h-11 min-w-0 items-center rounded-lg">
           <Brand className="gap-2 text-xl [&>svg]:size-8" />
         </Link>
-        <Link
-          href="/notifications"
-          aria-label={t("notifications")}
-          aria-current={current(path, "notifications") ? "page" : undefined}
-          className={buttonVariants({
-            variant: "ghost",
-            size: "icon",
-            className: "aria-[current=page]:bg-secondary",
-          })}
-        >
-          <Bell className="size-5" aria-hidden="true" />
-        </Link>
+        <MobileNotificationsLink />
         <Profile mobile />
       </header>
       <main
