@@ -15,8 +15,11 @@ dependencies = "npm ci --prefer-offline --no-audit --no-fund"
 [[pre-start]]
 environment = "npm run setup"
 
-# Keep checks read-only and limit formatting checks to tracked files.
-[pre-commit]
+# Unstaged edits to tracked files could mask a broken staged change.
+[[pre-commit]]
+index = "git diff --exit-code --stat"
+
+[[pre-commit]]
 format = "git ls-files -z | xargs -0 ./node_modules/.bin/oxfmt --check --"
 lint = "npm run lint"
 types = "npm run typecheck"
