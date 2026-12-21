@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
+import { FileText, LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { useDraft } from "@/features/offline"
 import { translate } from "@/features/offline/locale"
 import { problemDetail } from "@/shared/api"
+import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import { Button, FieldError, Textarea } from "@/shared/ui"
 import { accessLost, send, type Scope } from "./model"
@@ -28,6 +29,7 @@ export function Composer({
   const actor = useActor()
   const client = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
+  const message = useRef<HTMLTextAreaElement>(null)
   const chat = scope.kind === "chat"
   const key = scope.clientId ?? ""
   const { draft, persist, trackDraft } = useDraft(actor, scope.caseId, scope.clientId)
@@ -66,6 +68,7 @@ export function Composer({
       return
     }
     setError("")
+    if (chat) message.current?.focus({ preventScroll: true })
     setBusy(true)
     const unchanged = trackDraft()
     try {
@@ -75,6 +78,8 @@ export function Composer({
       if (state === "sent") {
         void client.invalidateQueries({ queryKey: ["materials", scope.caseId] })
         if (!chat) toast.success(t("saved"))
+      } else {
+        toast.success(translate(locale)("queued"))
       }
     } catch (reason) {
       if (accessLost(reason)) {
@@ -96,24 +101,36 @@ export function Composer({
     <form
       onSubmit={submit}
       data-unsent={busy || !!text || !!file || undefined}
-      className="space-y-2 bg-card p-3 sm:p-4"
+      className={cn("space-y-2 bg-card", chat ? "p-2 sm:px-4 sm:py-3" : "p-3 sm:p-4")}
     >
       {file && (
-        <div className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 text-sm">
-          <span className="truncate">{file.name}</span>
+        <div className="flex items-center gap-2 rounded-xl bg-muted py-1 pr-1 pl-3 text-sm">
+          <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />
+          <output className="min-w-0 flex-1">
+            <span className="block truncate font-medium" title={file.name}>
+              {file.name}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {t("size", { kb: Math.ceil(file.size / 1024) })}
+            </span>
+          </output>
           <Button
             type="button"
             size="icon"
             variant="ghost"
             aria-label={t("remove")}
             disabled={busy}
-            onClick={() => setFile(null)}
+            onClick={() => {
+              setFile(null)
+              setError("")
+              if (chat) message.current?.focus()
+            }}
           >
             <X aria-hidden="true" />
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap items-end gap-2">
+      <div className={cn("flex items-end", chat ? "gap-1 sm:gap-2" : "flex-wrap gap-2")}>
         {scope.kind !== "notes" && (
           <>
             <input
@@ -133,28 +150,35 @@ export function Composer({
               type="button"
               variant={docs ? "outline" : "ghost"}
               size={docs ? "default" : "icon"}
+              className={chat ? "rounded-full" : undefined}
               aria-label={t("attach")}
               title={`${t("attach")} · ${limit}`}
               disabled={busy}
               onClick={() => input.current?.click()}
             >
-              <Paperclip aria-hidden="true" />
+              <Paperclip className={chat ? "size-5" : undefined} aria-hidden="true" />
               {docs && t("attach")}
             </Button>
           </>
         )}
         {!docs && (
           <Textarea
+            ref={message}
             aria-label={chat ? t("message") : t("note")}
             placeholder={chat ? t("message") : t("note")}
             rows={chat ? 1 : 3}
-            className={chat ? "max-h-44 min-h-11 flex-1" : "min-h-24"}
+            className={
+              chat
+                ? "field-sizing-content max-h-36 min-h-11 flex-1 resize-none rounded-3xl bg-muted/60 px-4 py-2.5 leading-5"
+                : "min-h-24"
+            }
             value={text}
             onChange={(event) => edit(event.target.value)}
             maxLength={8000}
             autoComplete="off"
             spellCheck={false}
-            disabled={busy}
+            readOnly={chat && busy}
+            disabled={!chat && busy}
             onKeyDown={(event) => {
               if (chat && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
@@ -165,18 +189,22 @@ export function Composer({
         )}
         <Button
           type="submit"
-          className="ml-auto"
+          className={cn(
+            "ml-auto",
+            chat &&
+              "rounded-full disabled:bg-secondary disabled:text-muted-foreground disabled:opacity-100 disabled:inset-ring-0",
+          )}
           size={chat ? "icon" : "default"}
           aria-label={action}
           title={action}
           disabled={busy || !valid || !keys.data || keys.isError}
         >
           {busy ? (
-            <LoaderCircle aria-hidden="true" className="animate-spin" />
+            <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
           ) : docs ? (
             <Upload aria-hidden="true" />
           ) : (
-            <Send aria-hidden="true" />
+            <Send className={chat ? "size-5" : undefined} aria-hidden="true" />
           )}
           {!chat && action}
         </Button>

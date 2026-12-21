@@ -201,6 +201,10 @@ export function OfflineSettings() {
         {t("title")}
       </h2>
       <p className="text-sm text-muted-foreground">{t("help")}</p>
+      <details className="text-sm">
+        <summary className="cursor-pointer py-2 font-medium text-primary">{t("contents")}</summary>
+        <p className="text-muted-foreground">{t("limits")}</p>
+      </details>
       <output className="block text-sm" aria-atomic="true">
         {t(busy ? "working" : status)}
         {checkedAt > 0 && <> {t("checked", { date: dateTime(locale, checkedAt) })}</>}

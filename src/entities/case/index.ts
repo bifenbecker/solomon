@@ -30,3 +30,16 @@ export type Member = {
   status: "pending" | "active"
   requestUpdatedAt: string | null
 }
+
+export type RequestVerification = {
+  userId: string
+  name: string
+  role: "lawyer" | "client"
+  requestUpdatedAt: string
+  fingerprints: string[]
+  confirmed: boolean
+  leadId: string
+  leadName: string
+  leadFingerprints: string[]
+  leadConfirmed: boolean
+}

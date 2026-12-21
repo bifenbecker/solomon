@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Соломон Суд",
+  "short_name": "Соломон",
+  "lang": "uk",
+  "start_url": "/",
+  "display": "standalone",
+  "scope": "/",
+  "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest", "id": "/" }],
+  "theme_color": "#193B60",
+  "background_color": "#F2F8F7",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

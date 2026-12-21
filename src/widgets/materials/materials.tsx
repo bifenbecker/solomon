@@ -1,11 +1,13 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import Link from "next/link"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { LockKeyhole } from "lucide-react"
+import { ArrowUpRight, LockKeyhole, Search, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { invalidate } from "@/features/offline/storage"
 import { api } from "@/shared/api"
+import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import {
   Button,
@@ -22,27 +24,30 @@ import { Feed } from "./feed"
 import { HistoryShare } from "./history"
 import { accessLost, base, type Channels, type Mode } from "./model"
 
-type Props = { caseId: string; mode: Mode; initialClientId?: string }
+type Props = { caseId: string; mode: Mode; initialClientId?: string; caseNumber?: string }
 
 export function Materials(props: Props) {
   const actor = useActor()
   return (
     <Panel
-      key={JSON.stringify([actor.deviceId, props.caseId, props.mode, props.initialClientId])}
+      key={JSON.stringify([actor.id, actor.deviceId, props.caseId, props.mode, props.initialClientId])}
       {...props}
     />
   )
 }
 
-function Panel({ caseId, mode, initialClientId }: Props) {
+function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
   const actor = useActor()
   const t = useTranslations("materials")
   const [dialog, setDialog] = useState(initialClientId ?? "")
+  const [filter, setFilter] = useState<{ clientId: string; query: string }>()
+  const searchButton = useRef<HTMLButtonElement>(null)
   const [drafts] = useState(() => new Map<string, string>())
   const [denied, setDenied] = useState(false)
   const onDenied = useCallback(
     (error: unknown) => {
       drafts.clear()
+      setFilter(undefined)
       setDenied(true)
       if (error instanceof Error && error.message === "revoked")
         window.dispatchEvent(new CustomEvent("solomon:expired"))
@@ -65,6 +70,8 @@ function Panel({ caseId, mode, initialClientId }: Props) {
   })
   const client = channels.data?.role === "client"
   const clientId = client ? actor.id : mode === "notes" ? "" : dialog
+  const query = filter?.clientId === clientId ? filter.query : undefined
+  const searching = query !== undefined
   const scope = useMemo(
     () => ({
       caseId,
@@ -105,47 +112,111 @@ function Panel({ caseId, mode, initialClientId }: Props) {
   const { clients, maxFileBytes } = channels.data
   const selected = clients.find((entry) => entry.id === clientId)
   const unavailable = !client && !!clientId && !selected
+  const chat = mode === "chat"
   const composer =
     selected?.active === false ? (
       <p className="p-4 text-sm text-muted-foreground">{t("readOnly")}</p>
     ) : (
       <Composer scope={scope} maxFileBytes={maxFileBytes} drafts={drafts} onDenied={onDenied} />
     )
+  function search(value?: string) {
+    setFilter(value === undefined ? undefined : { clientId, query: value })
+    if (value === undefined) searchButton.current?.focus({ preventScroll: true })
+  }
   return (
     <Card
-      className="overflow-hidden p-0"
+      className={cn(
+        "overflow-hidden p-0",
+        chat && "flex flex-col",
+        chat &&
+          !unavailable &&
+          (caseNumber
+            ? "min-h-[max(22rem,100dvh-var(--mobile-nav-height)-13rem)] md:min-h-[max(24rem,100dvh-12rem)] @min-[43rem]:min-h-[clamp(25rem,100dvh-8rem,64rem)]"
+            : "min-h-[clamp(24rem,65dvh,48rem)]"),
+      )}
       data-unsent={[...drafts].some(([id, value]) => id !== (clientId ?? "") && value) || undefined}
     >
       {channels.isError && warning}
       {channels.data.role === "lead" && <HistoryShare caseId={caseId} />}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">
-        <p className="flex items-center gap-2 text-sm font-medium text-primary">
-          <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />
-          {client ? t("lawyers") : clientId ? t("shared") : t("internal")}
-        </p>
-        {!client && mode !== "notes" && (clients.length > 0 || unavailable) && (
-          <Select
-            value={dialog ? `client:${dialog}` : "internal"}
-            onValueChange={(value) => setDialog(value === "internal" ? "" : value.slice(7))}
+      <div className={chat ? "flex items-start gap-2 border-b p-3 sm:items-center sm:px-4" : undefined}>
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-center justify-between",
+            chat ? "flex-1 gap-2" : "gap-3 border-b p-3 sm:p-4",
+          )}
+        >
+          <div className="min-w-0 space-y-0.5">
+            {caseNumber && (
+              <Link
+                href={`/cases/${caseId}`}
+                aria-label={`${t("openCase")} № ${caseNumber}`}
+                className="flex min-h-6 items-center gap-1 font-heading text-lg font-semibold wrap-anywhere text-primary hover:underline"
+              >
+                № {caseNumber}
+                <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+            {(!chat || client || clientId || !clients.length) && (
+              <p className="flex items-center gap-2 text-sm font-medium text-primary">
+                {!chat && <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />}
+                {client ? t("lawyers") : clientId ? t("shared") : t("internal")}
+              </p>
+            )}
+            {chat && (
+              <p className="flex items-center gap-1 text-xs text-success">
+                <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
+                {t("confidential")}
+              </p>
+            )}
+          </div>
+          {!client && mode !== "notes" && (clients.length > 0 || unavailable) && (
+            <Select
+              value={dialog ? `client:${dialog}` : "internal"}
+              onValueChange={(value) => {
+                setFilter(undefined)
+                setDialog(value === "internal" ? "" : value.slice(7))
+              }}
+            >
+              <SelectTrigger
+                aria-label={t("dialog")}
+                className={chat ? "max-w-72 flex-1 basis-44 text-sm" : "sm:max-w-80"}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="internal">{t("internal")}</SelectItem>
+                {unavailable && (
+                  <SelectItem value={`client:${dialog}`} disabled>
+                    {t("unavailable")}
+                  </SelectItem>
+                )}
+                {clients.map((entry) => (
+                  <SelectItem key={entry.id} value={`client:${entry.id}`}>
+                    {entry.name}
+                    {!entry.active && ` · ${t("archived")}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+        {chat && !unavailable && (
+          <Button
+            ref={searchButton}
+            variant="ghost"
+            size="icon"
+            className="rounded-full"
+            aria-expanded={searching}
+            aria-label={t(searching ? "closeSearch" : "search")}
+            title={t(searching ? "closeSearch" : "search")}
+            onClick={() => search(searching ? undefined : "")}
           >
-            <SelectTrigger aria-label={t("dialog")} className="sm:max-w-80">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="internal">{t("internal")}</SelectItem>
-              {unavailable && (
-                <SelectItem value={`client:${dialog}`} disabled>
-                  {t("unavailable")}
-                </SelectItem>
-              )}
-              {clients.map((entry) => (
-                <SelectItem key={entry.id} value={`client:${entry.id}`}>
-                  {entry.name}
-                  {!entry.active && ` · ${t("archived")}`}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            {searching ? (
+              <X className="size-5" aria-hidden="true" />
+            ) : (
+              <Search className="size-5" aria-hidden="true" />
+            )}
+          </Button>
         )}
       </div>
       {unavailable ? (
@@ -153,10 +224,10 @@ function Panel({ caseId, mode, initialClientId }: Props) {
           {t("unavailable")}
         </p>
       ) : (
-        <div key={clientId} className="divide-y">
-          {mode !== "chat" && composer}
-          <Feed scope={scope} onDenied={onDenied} />
-          {mode === "chat" && composer}
+        <div key={clientId} className={chat ? "flex min-w-0 flex-1 flex-col" : "divide-y"}>
+          {!chat && composer}
+          <Feed scope={scope} onDenied={onDenied} query={query} search={search} />
+          {chat && composer}
         </div>
       )}
     </Card>

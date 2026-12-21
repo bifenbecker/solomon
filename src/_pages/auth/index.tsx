@@ -67,10 +67,10 @@ export function AuthPage({ registering, invited }: { registering: boolean; invit
         {!invitation && (
           <div className="mt-3 flex justify-center">
             <Button variant="ghost" className="font-medium text-muted-foreground" asChild>
-              <Link href="/invite">
+              <a href="/invite">
                 <MailOpen aria-hidden="true" />
                 {t("inviteCode")}
-              </Link>
+              </a>
             </Button>
           </div>
         )}

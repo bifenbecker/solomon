@@ -1,17 +1,25 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocale, useTranslations } from "next-intl"
-import { ArrowRight } from "lucide-react"
+import { ArrowRight, ScanLine } from "lucide-react"
 import { api, post } from "@/shared/api"
 import { readSession, writeSession } from "@/shared/session"
 import { Brand, Button, Card, Field, Input, Label, Skeleton } from "@/shared/ui"
 
 type Preview = { number: string; leadName: string; role: "lawyer" | "client"; expiresAt: string }
 const key = "solomon-invite"
+const Scanner = dynamic(() => import("@/shared/ui/qr-scanner"), { ssr: false })
+
+function validCode(token: string) {
+  return (
+    token.length <= 128 && /^(?:[A-HJ-NP-Z2-9]{10}|[0-9A-F]{32})$/i.test(token.replace(/[\s-]/g, ""))
+  )
+}
 
 export function InvitePage() {
   const t = useTranslations("cases")
@@ -19,6 +27,8 @@ export function InvitePage() {
   const router = useRouter()
   const client = useQueryClient()
   const [code, setCode] = useState<string>()
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState("")
   const initialized = useRef(false)
   const me = useQuery({
     queryKey: ["invite", "actor"],
@@ -31,6 +41,19 @@ export function InvitePage() {
     gcTime: 0,
   })
   const { mutate: verify } = preview
+  function check(value: string, scanned = false) {
+    setScanning(false)
+    const raw = value.trim()
+    const prefix = `${location.origin}/invite#`
+    const token = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw
+    if ((scanned && token === raw) || !validCode(token)) {
+      setScanError(t("wrongInvite"))
+      return
+    }
+    setScanError("")
+    setCode(token)
+    verify(token)
+  }
   const invalid =
     preview.error?.message === "invalid_invite" || preview.error?.message === "invalid_input"
   const accept = useMutation({
@@ -42,23 +65,33 @@ export function InvitePage() {
     },
     gcTime: 0,
   })
+  const { reset: clearPreview } = preview
   useEffect(() => {
     function openInvitation() {
       const hash = location.hash.slice(1)
       if (!hash && initialized.current) return
       initialized.current = true
       if (hash) {
+        setScanning(false)
+        setScanError("")
         history.replaceState(history.state, "", location.pathname)
         writeSession(key)
       }
       const initial = hash || readSession(key) || ""
+      if (initial && !validCode(initial)) {
+        writeSession(key)
+        clearPreview()
+        setCode("")
+        setScanError(t("wrongInvite"))
+        return
+      }
       setCode(initial)
       if (initial) verify(initial)
     }
     openInvitation()
     window.addEventListener("hashchange", openInvitation)
     return () => window.removeEventListener("hashchange", openInvitation)
-  }, [verify])
+  }, [verify, clearPreview, t])
   useEffect(() => {
     if (invalid) writeSession(key)
     else if (code && (preview.data || preview.isError)) writeSession(key, code)
@@ -67,6 +100,8 @@ export function InvitePage() {
     writeSession(key)
     preview.reset()
     accept.reset()
+    setScanning(false)
+    setScanError("")
     setCode("")
   }
   return (
@@ -145,16 +180,44 @@ export function InvitePage() {
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              const value =
-                String(new FormData(event.currentTarget).get("code") || "")
-                  .trim()
-                  .split("#")
-                  .pop() || ""
-              setCode(value)
-              verify(value)
+              check(String(new FormData(event.currentTarget).get("code") || ""))
             }}
           >
-            <Field>
+            {scanning ? (
+              <>
+                <div className="aspect-square overflow-hidden rounded-xl bg-black">
+                  <Scanner
+                    onScan={(value) => check(value, true)}
+                    onError={() => {
+                      setScanning(false)
+                      setScanError(t("noCamera"))
+                    }}
+                  />
+                </div>
+                <output className="text-center text-sm text-muted-foreground">{t("aimCamera")}</output>
+                <Button type="button" variant="outline" onClick={() => setScanning(false)}>
+                  {t("enterManually")}
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setScanError("")
+                  setScanning(true)
+                }}
+              >
+                <ScanLine />
+                {t("scanInvite")}
+              </Button>
+            )}
+            {scanError && (
+              <p className="text-sm text-destructive" role="alert">
+                {scanError}
+              </p>
+            )}
+            <Field className={scanning ? "hidden" : undefined}>
               <Label htmlFor="code">{t("code")}</Label>
               <Input
                 id="code"
@@ -162,7 +225,9 @@ export function InvitePage() {
                 defaultValue={code}
                 required
                 autoComplete="off"
-                autoCapitalize="off"
+                disabled={scanning}
+                autoCapitalize="characters"
+                placeholder="ABCDE-23456"
                 spellCheck={false}
                 maxLength={512}
                 aria-invalid={invalid}
@@ -174,10 +239,12 @@ export function InvitePage() {
                 </p>
               )}
             </Field>
-            <Button>
-              {t("checkInvite")}
-              <ArrowRight />
-            </Button>
+            {!scanning && (
+              <Button>
+                {t("checkInvite")}
+                <ArrowRight />
+              </Button>
+            )}
           </form>
         )}
         <Link

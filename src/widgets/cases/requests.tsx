@@ -8,6 +8,7 @@ import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Badge, Button, Card } from "@/shared/ui"
 import { LoadError } from "./common"
+import { VerifyRequest } from "./verification"
 
 type Request = {
   caseId: string
@@ -18,6 +19,7 @@ type Request = {
   role: "lawyer" | "client"
   status: "pending" | "rejected" | "revoked"
   incoming: boolean
+  requestUpdatedAt: string
 }
 
 export function Invitations() {
@@ -56,10 +58,16 @@ export function Invitations() {
                   <ChevronRight />
                 </Link>
               </Button>
+            ) : request.status === "pending" ? (
+              <VerifyRequest
+                key={request.requestUpdatedAt}
+                caseId={request.caseId}
+                number={request.number}
+                userId={request.userId}
+                requestUpdatedAt={request.requestUpdatedAt}
+              />
             ) : (
-              <Badge variant={request.status === "pending" ? "warning" : "secondary"}>
-                {t(request.status)}
-              </Badge>
+              <Badge variant="secondary">{t(request.status)}</Badge>
             )}
           </li>
         ))}

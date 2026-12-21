@@ -1,7 +1,7 @@
 import { z } from "zod"
-import type { Member } from "../../entities/case/index.ts"
+import type { Member, RequestVerification } from "../../entities/case/index.ts"
 import { authorize, type Actor } from "../access.ts"
-import { transaction, type query } from "../db.ts"
+import { transaction, query } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { trustedDevice } from "./devices.ts"
 import { lockCase } from "./lock.ts"
@@ -18,11 +18,18 @@ const decision = member.extend({
   role: z.enum(["lawyer", "client"]),
   requestUpdatedAt: z.iso.datetime({ offset: true }),
 })
+const keys = z
+  .array(z.string().regex(/^[0-9a-f]{64}$/))
+  .min(1)
+  .max(3)
+const verification = decision.extend({
+  action: z.enum(["verify", "mismatch", "approve"]),
+  leadId: member.shape.userId,
+  fingerprints: keys,
+  leadFingerprints: keys,
+})
 const command = z.discriminatedUnion("action", [
-  decision.extend({
-    action: z.literal("approve"),
-    fingerprints: z.array(z.string().min(1).max(128)).min(1).max(3),
-  }),
+  verification,
   decision.extend({ action: z.literal("reject") }),
   member.extend({ action: z.enum(["revoke", "transfer", "leave"]) }),
 ])
@@ -51,34 +58,87 @@ export async function listMembers(actor: Actor, id: string) {
 
 const pendingRequest = `case_id=$1 AND user_id=$2 AND status='pending' AND role=$3 AND updated_at=$4::timestamptz`
 
-async function approve(
-  q: typeof query,
-  id: string,
-  input: Extract<z.infer<typeof command>, { action: "approve" }>,
-) {
-  const { userId, fingerprints, role, requestUpdatedAt } = input
-  const [request] = await q(`DELETE FROM case_requests WHERE ${pendingRequest} RETURNING user_id`, [
-    id,
-    userId,
-    role,
-    requestUpdatedAt,
-  ])
-  if (!request) throw new HttpError(409, "request_changed")
-  const [user] = await q(`SELECT id FROM "user" WHERE id=$1 FOR UPDATE`, [userId])
-  if (!user) throw new HttpError(404, "not_found")
-  const devices = await q<{ fingerprint: string; trusted: boolean }>(
-    `SELECT fingerprint, (${trustedDevice}) AS trusted FROM devices d
-     WHERE d.user_id=$1 AND d.revoked_at IS NULL ORDER BY d.id FOR SHARE`,
-    [userId],
+export async function getVerification(actor: Actor, caseId: unknown, userId: unknown, q = query) {
+  const [pair] = await q<RequestVerification>(
+    `WITH pair AS (
+       SELECT r.user_id, u.name, r.role, to_json(r.updated_at) AS "requestUpdatedAt",
+         m.user_id AS lead_id, l.name AS "leadName",
+         ARRAY(SELECT d.fingerprint FROM devices d WHERE d.user_id=r.user_id
+           AND ${trustedDevice} ORDER BY d.fingerprint COLLATE "C") AS fingerprints,
+         ARRAY(SELECT d.fingerprint FROM devices d WHERE d.user_id=m.user_id
+           AND ${trustedDevice} ORDER BY d.fingerprint COLLATE "C") AS lead_keys
+       FROM case_requests r JOIN cases c ON c.id=r.case_id
+       JOIN members m ON m.case_id=r.case_id AND m.role='lead'
+       JOIN "user" u ON u.id=r.user_id JOIN "user" l ON l.id=m.user_id
+       WHERE r.case_id=$1 AND r.user_id=$2 AND r.status='pending' AND c.deleted_at IS NULL
+         AND $3 IN (r.user_id,m.user_id)
+         AND EXISTS (SELECT 1 FROM devices d WHERE d.id=$4 AND d.user_id=$3 AND ${trustedDevice})
+     )
+     SELECT p.user_id AS "userId", p.name, p.role, p."requestUpdatedAt", p.fingerprints,
+       p.lead_id AS "leadId", p."leadName", p.lead_keys AS "leadFingerprints",
+       EXISTS (SELECT 1 FROM key_confirmations k WHERE k.user_id=p.user_id AND k.peer_id=p.lead_id
+         AND k.fingerprints=p.fingerprints AND k.peer_fingerprints=p.lead_keys) AS confirmed,
+       EXISTS (SELECT 1 FROM key_confirmations k WHERE k.user_id=p.lead_id AND k.peer_id=p.user_id
+         AND k.fingerprints=p.lead_keys AND k.peer_fingerprints=p.fingerprints) AS "leadConfirmed"
+     FROM pair p`,
+    [z.uuid().parse(caseId), member.shape.userId.parse(userId), actor.id, actor.deviceId],
   )
-  const actual = devices.filter((device) => device.trusted).map((device) => device.fingerprint)
+  if (!pair) throw new HttpError(404, "not_found")
+  return pair
+}
+
+async function verify(q: typeof query, actor: Actor, id: string, input: z.infer<typeof verification>) {
+  const { userId, leadId, fingerprints, leadFingerprints, role, requestUpdatedAt, action } = input
+  const self = actor.id === userId
+  if (self && action === "approve") throw new HttpError(403, "forbidden")
+  const [record] = await q(
+    `SELECT 1 FROM cases WHERE id=$1 AND deleted_at IS NULL AND (
+       EXISTS (SELECT 1 FROM case_requests WHERE case_id=$1 AND user_id=$2 AND status='pending')
+       OR EXISTS (SELECT 1 FROM members WHERE case_id=$1 AND user_id=$2 AND role='lead')
+     ) FOR UPDATE`,
+    [z.uuid().parse(id), actor.id],
+  )
+  if (!record) throw new HttpError(404, "not_found")
+  if (!self) await authorize(actor, id, "manage", q)
+  const [request] = await q(
+    `SELECT 1 FROM case_requests WHERE ${pendingRequest}
+       AND EXISTS (SELECT 1 FROM members WHERE case_id=$1 AND role='lead' AND user_id=$5)
+     FOR UPDATE`,
+    [id, userId, role, requestUpdatedAt, leadId],
+  )
+  if (!request) throw new HttpError(409, "request_changed")
+  await q(`SELECT id FROM "user" WHERE id IN ($1,$2) ORDER BY id FOR UPDATE`, [userId, leadId])
+  await q(
+    `SELECT id FROM devices WHERE user_id IN ($1,$2) AND revoked_at IS NULL ORDER BY id FOR SHARE`,
+    [userId, leadId],
+  )
+  const pair = await getVerification(actor, id, userId, q)
   if (
-    !actual.length ||
-    actual.length !== fingerprints.length ||
-    actual.some((key) => !fingerprints.includes(key))
+    pair.fingerprints.join() !== fingerprints.join() ||
+    pair.leadFingerprints.join() !== leadFingerprints.join()
   ) {
     throw new HttpError(409, "fingerprints_changed")
   }
+  if (action === "mismatch") {
+    await q(
+      `DELETE FROM key_confirmations WHERE (user_id=$1 AND peer_id=$2) OR (user_id=$2 AND peer_id=$1)`,
+      [userId, leadId],
+    )
+    return reject(q, id, input)
+  }
+  if (action === "verify") {
+    await q(
+      `INSERT INTO key_confirmations(user_id,peer_id,fingerprints,peer_fingerprints)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (user_id,peer_id) DO UPDATE
+       SET fingerprints=excluded.fingerprints, peer_fingerprints=excluded.peer_fingerprints`,
+      self
+        ? [userId, leadId, fingerprints, leadFingerprints]
+        : [leadId, userId, leadFingerprints, fingerprints],
+    )
+    return
+  }
+  if (!pair.confirmed || !pair.leadConfirmed) throw new HttpError(409, "verification_required")
+  await q(`DELETE FROM case_requests WHERE ${pendingRequest}`, [id, userId, role, requestUpdatedAt])
   await q("INSERT INTO members(case_id,user_id,role,joined_at) VALUES ($1,$2,$3,clock_timestamp())", [
     id,
     userId,
@@ -90,6 +150,7 @@ async function approve(
     id,
     `/cases/${id}`,
   ])
+  await q("UPDATE cases SET updated_at=clock_timestamp() WHERE id=$1", [id])
 }
 
 async function reject(
@@ -156,7 +217,7 @@ async function transfer(q: typeof query, id: string, actor: Actor, userId: strin
   if (!promoted) throw new HttpError(409, "not_lawyer")
   await q("DELETE FROM case_invites WHERE case_id=$1", [id])
   await q(
-    `UPDATE case_requests SET lead_name=(SELECT name FROM "user" WHERE id=$2)
+    `UPDATE case_requests SET lead_name=(SELECT name FROM "user" WHERE id=$2), updated_at=clock_timestamp()
      WHERE case_id=$1 AND status='pending'`,
     [id, userId],
   )
@@ -169,15 +230,16 @@ async function transfer(q: typeof query, id: string, actor: Actor, userId: strin
 
 export async function changeMember(actor: Actor, id: string, data: unknown) {
   const input = command.parse(data)
+  if ("leadId" in input) {
+    await transaction((q) => verify(q, actor, id, input))
+    return { ok: true }
+  }
   const { action, userId } = input
   if ((action === "leave") !== (actor.id === userId)) throw new HttpError(403, "forbidden")
   return transaction(async (q) => {
     const role = await lockCase(q, actor, id, action === "leave" ? "read" : "manage")
     if (action === "leave" && role === "lead") throw new HttpError(409, "transfer_required")
     switch (action) {
-      case "approve":
-        await approve(q, id, input)
-        break
       case "reject":
         await reject(q, id, input)
         break

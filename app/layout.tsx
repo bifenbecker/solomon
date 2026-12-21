@@ -27,6 +27,9 @@ export default async function Layout({ children }: { children: React.ReactNode }
   const locale = await getLocale()
   return (
     <html lang={locale}>
+      <head>
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
+      </head>
       <body>
         <OfflineInstaller />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import {
   Check,
@@ -17,6 +17,7 @@ import { api, post } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import { Button, Skeleton } from "@/shared/ui"
+import { Conversation, type Match } from "./conversation"
 import {
   accessLost,
   base,
@@ -70,46 +71,19 @@ function useContents(items: Item[], scope: Scope) {
       active = false
     }
   }, [items, opened, scope])
-  function retry(id: string) {
+  const retry = useCallback((id: string) => {
     setOpened((previous) => {
       const next = new Map(previous)
       next.delete(id)
       return next
     })
-  }
+  }, [])
   return { opened, retry }
 }
 
 function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userId: string) {
-  const viewport = useRef<HTMLDivElement>(null)
-  const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null)
+  const viewport = useRef<HTMLElement>(null)
   const chat = scope.kind === "chat"
-  useLayoutEffect(() => {
-    const root = viewport.current
-    if (!root || !chat) return
-    const saved = anchor.current
-    if (!saved) root.scrollTop = root.scrollHeight
-    else if (root.contains(saved.element)) {
-      root.scrollTop +=
-        saved.element.getBoundingClientRect().top - root.getBoundingClientRect().top - saved.offset
-    }
-    const scroll = () => {
-      if (root.scrollHeight - root.clientHeight - root.scrollTop < 48) {
-        anchor.current = null
-        return
-      }
-      const top = root.getBoundingClientRect().top
-      for (const element of root.querySelectorAll("article")) {
-        const bounds = element.getBoundingClientRect()
-        if (bounds.bottom <= top) continue
-        anchor.current = { element, offset: bounds.top - top }
-        break
-      }
-    }
-    scroll()
-    root.addEventListener("scroll", scroll)
-    return () => root.removeEventListener("scroll", scroll)
-  }, [chat, items, opened])
   useEffect(() => {
     if (!chat) return
     const recent = items
@@ -172,24 +146,42 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
   return viewport
 }
 
-function Entry({
+function highlight(text: string, pattern?: RegExp) {
+  const match = pattern?.exec(text)
+  if (!match) return text
+  return (
+    <>
+      {text.slice(0, match.index)}
+      <mark className="rounded-sm bg-amber-200 text-primary">{match[0]}</mark>
+      {text.slice(match.index + match[0].length)}
+    </>
+  )
+}
+
+const Entry = memo(function Entry({
   item,
   content,
   own,
-  chat,
+  time,
+  grouped,
+  pattern,
   retry,
 }: {
   item: Item
   content: Content | null | undefined
   own: boolean
-  chat: boolean
+  time?: string
+  grouped: boolean
+  pattern?: RegExp
   retry: (id: string) => void
 }) {
   const t = useTranslations("materials")
   const locale = useLocale()
   const [busy, setBusy] = useState(false)
   const attachment = content?.file
+  const chat = !!time
   const status = item.status === 2 ? t("read") : item.status === 1 ? t("delivered") : t("sent")
+  const hint = item.status === 2 ? t("readHint") : item.status === 1 ? t("deliveredHint") : status
   async function save() {
     if (!attachment) return
     setBusy(true)
@@ -206,41 +198,57 @@ function Entry({
       id={item.id}
       className={cn(
         "min-w-0 wrap-anywhere",
-        chat ? "w-fit max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[80%]" : "py-4 first:pt-0 last:pb-0",
-        chat && (own ? "ml-auto rounded-br-sm bg-secondary" : "rounded-bl-sm border bg-card"),
+        chat
+          ? "w-fit max-w-[90%] rounded-2xl px-3 py-2 shadow-card sm:max-w-[min(78%,42rem)] sm:px-3.5"
+          : "py-4 first:pt-0 last:pb-0",
+        chat && (own ? "ml-auto rounded-br-sm bg-accent/20" : "rounded-bl-sm bg-card"),
+        chat && (grouped ? "mt-1" : "mt-3"),
+        grouped && (own ? "rounded-tr-sm" : "rounded-tl-sm"),
+        pattern && "ring-2 ring-ring ring-offset-2 ring-offset-muted",
       )}
     >
-      <header className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <header
+        className={cn(
+          "mb-1 flex flex-wrap items-center gap-x-3 gap-y-1",
+          chat && (own || grouped) && "sr-only",
+        )}
+      >
         <strong className="text-sm font-semibold text-primary">{own ? t("you") : item.author}</strong>
-        <time dateTime={item.at} className="text-xs tabular-nums text-muted-foreground">
-          {new Date(item.at).toLocaleString(locale, {
-            dateStyle: "short",
-            timeStyle: "short",
-            timeZone: "Europe/Kyiv",
-          })}
-        </time>
+        {!chat && (
+          <time dateTime={item.at} className="text-xs tabular-nums text-muted-foreground">
+            {new Date(item.at).toLocaleString(locale, {
+              dateStyle: "short",
+              timeStyle: "short",
+              timeZone: "Europe/Kyiv",
+            })}
+          </time>
+        )}
       </header>
       {content === undefined ? (
         <Skeleton className="my-2 h-5 w-32 max-w-full" />
       ) : !content ? (
-        <p className="flex items-start gap-2 text-sm text-destructive">
+        <p className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           <LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {t("locked")}
+          <span className="flex-1 basis-36">{t("locked")}</span>
           <Button size="sm" variant="outline" onClick={() => retry(item.id)}>
             {t("retry")}
           </Button>
         </p>
       ) : (
         <>
-          {content.text && <p className="whitespace-pre-wrap">{content.text}</p>}
+          {content.text && <p className="whitespace-pre-wrap">{highlight(content.text, pattern)}</p>}
           {attachment && (
             <Button
               variant="outline"
               disabled={busy}
               onClick={save}
-              className="mt-2 flex w-full max-w-full justify-start text-left sm:w-fit"
+              className={cn(
+                "flex w-full max-w-full justify-start text-left sm:w-fit",
+                content.text && "mt-2",
+                chat && "rounded-xl border-none bg-primary/5 px-2.5 hover:bg-primary/10",
+              )}
             >
-              <FileLock2 aria-hidden="true" />
+              <FileLock2 className={chat ? "size-5" : undefined} aria-hidden="true" />
               <span className="min-w-0 flex-1 wrap-anywhere">
                 {attachment.name}
                 <span className="block text-xs font-normal text-muted-foreground">
@@ -253,23 +261,48 @@ function Entry({
           )}
         </>
       )}
-      {own && chat && (
-        <p className="mt-1 flex items-center justify-end gap-1 text-xs text-muted-foreground">
-          {item.status ? (
-            <CheckCheck className="size-4" aria-hidden="true" />
-          ) : (
-            <Check className="size-4" aria-hidden="true" />
+      {chat && (
+        <footer className="mt-0.5 flex flex-wrap items-center justify-end gap-x-2 text-xs text-muted-foreground">
+          <time dateTime={item.at} className="tabular-nums">
+            {time}
+          </time>
+          {own && (
+            <span
+              title={hint}
+              className={cn(
+                "inline-flex items-center gap-1",
+                item.status === 2 && "font-medium text-success",
+              )}
+            >
+              <span className="sr-only">{hint}</span>
+              {item.status ? (
+                <CheckCheck className="size-4" aria-hidden="true" />
+              ) : (
+                <Check className="size-4" aria-hidden="true" />
+              )}
+              <span aria-hidden="true">{status}</span>
+            </span>
           )}
-          {status}
-        </p>
+        </footer>
       )}
     </article>
   )
-}
+})
 
-export function Feed({ scope, onDenied }: { scope: Scope; onDenied: (error: unknown) => void }) {
+export function Feed({
+  scope,
+  onDenied,
+  query,
+  search,
+}: {
+  scope: Scope
+  onDenied: (error: unknown) => void
+  query?: string
+  search: (value?: string) => void
+}) {
   const actor = useActor()
   const t = useTranslations("materials")
+  const locale = useLocale()
   const chat = scope.kind === "chat"
   const stream = useInfiniteQuery({
     queryKey: ["materials", scope.caseId, actor.deviceId, scope.kind, scope.clientId],
@@ -293,6 +326,30 @@ export function Feed({ scope, onDenied }: { scope: Scope; onDenied: (error: unkn
   )
   const { opened, retry } = useContents(items, scope)
   const viewport = useChat(items, opened, scope, actor.id)
+  const rows = useMemo(() => {
+    const timeZone = "Europe/Kyiv"
+    const day = new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      timeZone,
+    })
+    const clock = new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone,
+    })
+    return (chat ? items.toReversed() : items).map((item) => {
+      const date = new Date(item.at)
+      return {
+        item,
+        content: contentFor(opened, item),
+        day: chat ? day.format(date) : undefined,
+        time: chat ? clock.format(date) : undefined,
+      }
+    })
+  }, [chat, items, locale, opened])
   const Icon = chat ? MessagesSquare : scope.kind === "notes" ? NotebookPen : FileLock2
   const warning = stream.isError && !stream.isFetchNextPageError && (
     <div role="alert" className="space-y-2 p-4 text-sm text-destructive">
@@ -305,7 +362,7 @@ export function Feed({ scope, onDenied }: { scope: Scope; onDenied: (error: unkn
   if (denied || (warning && !stream.data)) return warning
   const more = stream.hasNextPage && (
     <Button
-      className="mx-auto flex"
+      className={cn("mx-auto flex", chat && "rounded-full border-border shadow-card")}
       variant="outline"
       size="sm"
       disabled={stream.isFetchingNextPage}
@@ -314,39 +371,68 @@ export function Feed({ scope, onDenied }: { scope: Scope; onDenied: (error: unkn
       {stream.isFetchNextPageError ? t("retry") : stream.isFetchingNextPage ? t("loading") : t("more")}
     </Button>
   )
+  function entries(match?: Match) {
+    if (stream.isPending) return <Skeleton className="h-24" />
+    if (!items.length)
+      return (
+        <div className="flex min-h-full flex-col items-center justify-center gap-2 px-3 py-4 text-center">
+          <span
+            className={cn(
+              chat && "mb-1 grid size-14 place-items-center rounded-full bg-card shadow-card",
+            )}
+          >
+            <Icon className="size-7 text-primary" aria-hidden="true" />
+          </span>
+          <p className="font-semibold text-primary">{t(`empty.${scope.kind}`)}</p>
+          <p className="max-w-sm text-sm text-muted-foreground">{t(`hint.${scope.kind}`)}</p>
+        </div>
+      )
+    return rows.map(({ item, content, day, time }, index) => {
+      const before = rows[index - 1]
+      const newDay = day && before?.day !== day
+      const grouped =
+        chat &&
+        !newDay &&
+        before?.item.authorId === item.authorId &&
+        Math.abs(Date.parse(item.at) - Date.parse(before.item.at)) < 300_000
+      return (
+        <Fragment key={item.id}>
+          {newDay && (
+            <div className="mt-4 flex justify-center first:mt-0">
+              <time
+                dateTime={item.at}
+                className="rounded-full bg-primary/10 px-3 py-1 text-xs font-medium text-primary"
+              >
+                {day}
+              </time>
+            </div>
+          )}
+          <Entry
+            item={item}
+            content={content}
+            own={actor.id === item.authorId}
+            time={time}
+            grouped={grouped}
+            pattern={match?.id === item.id ? match.pattern : undefined}
+            retry={retry}
+          />
+        </Fragment>
+      )
+    })
+  }
   return (
     <>
       {warning}
-      <div
-        ref={viewport}
-        className={cn(
-          "overflow-auto p-3 sm:p-4",
-          chat ? "h-[clamp(14rem,45dvh,38rem)] space-y-3 bg-muted/50" : "max-h-[65dvh] divide-y",
-        )}
-      >
-        {chat && more}
-        {stream.isPending ? (
-          <Skeleton className="h-24" />
-        ) : !items.length ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-3 py-10 text-center">
-            <Icon className="size-7 text-muted-foreground" aria-hidden="true" />
-            <p className="font-semibold text-primary">{t(`empty.${scope.kind}`)}</p>
-            <p className="max-w-sm text-sm text-muted-foreground">{t(`hint.${scope.kind}`)}</p>
-          </div>
-        ) : (
-          (chat ? items.toReversed() : items).map((item) => (
-            <Entry
-              key={item.id}
-              item={item}
-              content={contentFor(opened, item)}
-              own={actor.id === item.authorId}
-              chat={chat}
-              retry={retry}
-            />
-          ))
-        )}
-        {!chat && more}
-      </div>
+      {chat ? (
+        <Conversation viewport={viewport} rows={rows} query={query} search={search} more={more}>
+          {entries}
+        </Conversation>
+      ) : (
+        <div className="max-h-[65dvh] divide-y overflow-auto p-3 sm:p-4">
+          {entries()}
+          {more}
+        </div>
+      )}
     </>
   )
 }
