@@ -16,7 +16,7 @@
   "calendar": "Календар",
   "documents": "Документи",
   "notifications": "Сповіщення",
-  "notificationsUnread": "Сповіщення: є непрочитані",
+  "notificationsUnread": "Сповіщення. Непрочитаних: {count}",
   "registry": "Джерела даних",
   "mcp": "Доступ для ШІ (MCP)",
   "devices": "Довірені пристрої",

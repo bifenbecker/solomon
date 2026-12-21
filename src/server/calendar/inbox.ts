@@ -10,10 +10,9 @@ const page = z.object({
 })
 
 export async function unreadStatus(actor: Actor) {
-  const [status] = await query<{ unread: boolean }>(
-    `SELECT EXISTS (
-       SELECT 1 FROM visible_notifications WHERE user_id=$1 AND read_at IS NULL
-     ) AS unread`,
+  const [status] = await query<{ unread: number }>(
+    `SELECT count(*)::int AS unread FROM visible_notifications
+     WHERE user_id=$1 AND read_at IS NULL`,
     [actor.id],
   )
   return status
@@ -21,7 +20,7 @@ export async function unreadStatus(actor: Actor) {
 
 export async function listNotifications(actor: Actor, params: URLSearchParams, locale: "uk" | "ru") {
   const { cursor, limit, unread } = page.parse(Object.fromEntries(params))
-  const [items, [count]] = await Promise.all([
+  const [items, count] = await Promise.all([
     query<Notice & { id: string; caseId: string | null }>(
       `SELECT id,kind,urgent,created_at AS "createdAt",read_at AS "readAt",
          (SELECT detail FROM notifications WHERE id=n.id) AS detail,
@@ -35,11 +34,7 @@ export async function listNotifications(actor: Actor, params: URLSearchParams, l
        ORDER BY created_at DESC,id DESC LIMIT $4`,
       [actor.id, cursor ?? null, !!unread, limit + 1],
     ),
-    query<{ unread: number }>(
-      `SELECT count(*)::int AS unread FROM visible_notifications
-       WHERE user_id=$1 AND read_at IS NULL`,
-      [actor.id],
-    ),
+    unreadStatus(actor),
   ])
   const more = items.length > limit
   if (more) items.pop()

@@ -16,7 +16,7 @@
   "calendar": "Календарь",
   "documents": "Документы",
   "notifications": "Уведомления",
-  "notificationsUnread": "Уведомления: есть непрочитанные",
+  "notificationsUnread": "Уведомления. Непрочитанных: {count}",
   "registry": "Источники данных",
   "mcp": "Доступ для ИИ (MCP)",
   "devices": "Доверенные устройства",

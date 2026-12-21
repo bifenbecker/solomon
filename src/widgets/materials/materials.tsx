@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, ArrowUpRight, LockKeyhole, Search, X } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { MobileNotificationsLink } from "@/features/notifications"
 import { invalidate } from "@/features/offline/storage"
 import { api } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
@@ -170,7 +171,7 @@ function Panel({ caseId, mode, initialClientId, caseNumber, embedded }: Props) {
         data-chat-header={chat || undefined}
         className={
           chat
-            ? "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 border-b p-2 md:flex md:gap-3 md:px-4 md:py-3"
+            ? "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1 border-b p-2 md:flex md:gap-3 md:px-4 md:py-3"
             : undefined
         }
       >
@@ -251,6 +252,7 @@ function Panel({ caseId, mode, initialClientId, caseNumber, embedded }: Props) {
             </SelectField>
           )}
         </div>
+        {chat && <MobileNotificationsLink />}
         {chat && !unavailable && (
           <Button
             ref={searchButton}
