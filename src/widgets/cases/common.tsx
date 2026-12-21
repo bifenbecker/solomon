@@ -6,14 +6,14 @@ import { ArrowLeft, CalendarDays, CircleAlert, Clock3 } from "lucide-react"
 import type { CaseItem } from "@/entities/case"
 import { Button, Card, Skeleton } from "@/shared/ui"
 
-export function CaseTime({ date, dayOnly }: { date: string; dayOnly?: boolean }) {
+export function CaseTime({ date, dayOnly }: { date: string; dayOnly?: "court" | "local" }) {
   const locale = useLocale()
   return (
     <time dateTime={date} className="tabular-nums">
       {new Date(date).toLocaleString(locale, {
         dateStyle: "medium",
         timeStyle: dayOnly ? undefined : "short",
-        timeZone: "Europe/Kyiv",
+        timeZone: dayOnly === "court" ? "Europe/Kyiv" : undefined,
       })}
     </time>
   )

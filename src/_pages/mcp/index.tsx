@@ -2,7 +2,7 @@
 
 import { useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CalendarClock, KeyRound, ShieldCheck } from "lucide-react"
+import { CalendarClock, Copy, Download, KeyRound, ShieldCheck } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post } from "@/shared/api"
@@ -21,6 +21,7 @@ import {
   AlertDialogTrigger,
   Badge,
   Button,
+  buttonVariants,
   Card,
   ListSkeleton,
 } from "@/shared/ui"
@@ -28,10 +29,10 @@ import { caseLabel, type CaseSummary } from "./case"
 import { GrantForm } from "./grant"
 
 type Dashboard = {
-  grants: { id: string; expiresAt: string; cases: CaseSummary[] }[]
+  grants: { id: string; expiresAt: string | null; cases: CaseSummary[] }[]
   proposals: (CaseSummary & {
     id: string
-    expiresAt: string
+    expiresAt: string | null
     kind: "deadline" | "hearing"
     startsAt: string
   })[]
@@ -74,7 +75,65 @@ function Confirm({
   )
 }
 
-export function McpPage() {
+const args = ["-e", "require(require('node:os').homedir()+'/.config/solomon/mcp.cjs')"]
+const command = `node -e "${args[1]}"`
+
+function Setup({ origin }: { origin: string }) {
+  const t = useTranslations("mcp")
+  const clients = [
+    ["Claude Code", `claude mcp add --scope user --transport stdio solomon -- ${command}`],
+    ["Codex CLI", `codex mcp add solomon -- ${command}`],
+    [
+      "Claude Desktop",
+      JSON.stringify({ mcpServers: { solomon: { command: "node", args } } }, null, 2),
+      t("claudeDesktop"),
+    ],
+    [
+      "Codex Desktop",
+      `[mcp_servers.solomon]\ncommand = "node"\nargs = ${JSON.stringify(args)}`,
+      t("codexDesktop"),
+    ],
+  ]
+  return (
+    <Card className="space-y-3 text-sm sm:p-5">
+      <h2 className="font-heading text-xl font-semibold text-primary">{t("setup")}</h2>
+      <p>{t("downloadHint")}</p>
+      <a className={buttonVariants({ variant: "outline" })} href="/solomon-mcp.cjs" download>
+        <Download aria-hidden="true" />
+        {t("download")}
+      </a>
+      <p>{t("guide")}</p>
+      <code className="block rounded-lg bg-muted p-3 break-all select-all">
+        node solomon-mcp.cjs --setup {origin}
+      </code>
+      <p>{t("chooseClient")}</p>
+      {clients.map(([name, text, hint]) => (
+        <details key={name}>
+          <summary className="min-h-11 cursor-pointer py-3 font-semibold text-primary">{name}</summary>
+          {hint && <p className="mb-2 wrap-anywhere">{hint}</p>}
+          <pre className="rounded-lg bg-muted p-3 whitespace-pre-wrap break-all select-all">{text}</pre>
+          <Button
+            className="mt-2"
+            variant="outline"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(text)
+                toast.success(t("setupCopied"))
+              } catch {
+                toast.error(t("manualCopy"))
+              }
+            }}
+          >
+            <Copy aria-hidden="true" />
+            {t(hint ? "copyConfig" : "copyCommand")}
+          </Button>
+        </details>
+      ))}
+    </Card>
+  )
+}
+
+export function McpPage({ origin }: { origin: string }) {
   const actor = useActor()
   const locale = useLocale()
   const t = useTranslations("mcp")
@@ -96,11 +155,14 @@ export function McpPage() {
   useEffect(() => {
     if (!data || isError) return
     const next = Math.min(
-      ...data.grants.map((g) => Date.parse(g.expiresAt)),
+      ...data.grants.map((g) => (g.expiresAt ? Date.parse(g.expiresAt) : Infinity)),
       ...data.proposals.map((p) => Date.parse(p.startsAt)),
     )
     if (!Number.isFinite(next)) return
-    const timer = window.setTimeout(() => void refetch(), Math.max(1000, next - Date.now() + 200))
+    const timer = window.setTimeout(
+      () => void refetch(),
+      Math.min(2147483647, Math.max(1000, next - Date.now() + 200)),
+    )
     return () => window.clearTimeout(timer)
   }, [data, isError, refetch])
 
@@ -111,7 +173,6 @@ export function McpPage() {
       </Alert>
     )
   const format = new Intl.DateTimeFormat(locale, {
-    timeZone: "Europe/Kyiv",
     dateStyle: "medium",
     timeStyle: "long",
   })
@@ -131,10 +192,7 @@ export function McpPage() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]">
         <div className="min-w-0 space-y-4">
           <GrantForm key={actor.id} />
-          <details className="rounded-xl border bg-card px-4 text-sm">
-            <summary className="cursor-pointer py-3 font-medium text-primary">{t("setup")}</summary>
-            <p className="pb-4 leading-relaxed wrap-anywhere text-muted-foreground">{t("guide")}</p>
-          </details>
+          <Setup origin={origin} />
         </div>
         {isError ? (
           <Alert variant="destructive">
@@ -172,7 +230,9 @@ export function McpPage() {
                         </time>
                       </div>
                       <p>{caseLabel(p)}</p>
-                      <p className="text-sm text-muted-foreground">{expires(p.expiresAt)}</p>
+                      {p.expiresAt && (
+                        <p className="text-sm text-muted-foreground">{expires(p.expiresAt)}</p>
+                      )}
                       <div className="flex flex-wrap gap-2">
                         {(["approve", "reject"] as const).map((action) => (
                           <Confirm
@@ -200,7 +260,9 @@ export function McpPage() {
               )}
               <ul className="divide-y">
                 {data.grants.map((grant) => {
-                  const names = grant.cases.map(caseLabel).join("; ")
+                  const names = grant.expiresAt
+                    ? grant.cases.map(caseLabel).join("; ")
+                    : `${t("account")} · ${grant.id.slice(0, 8)}`
                   return (
                     <li
                       key={grant.id}
@@ -208,7 +270,9 @@ export function McpPage() {
                     >
                       <div className="min-w-0 flex-auto basis-52">
                         <p className="font-medium">{names}</p>
-                        <p className="text-sm text-muted-foreground">{expires(grant.expiresAt)}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {grant.expiresAt ? expires(grant.expiresAt) : t("untilRevoked")}
+                        </p>
                       </div>
                       <Confirm
                         action="revoke"

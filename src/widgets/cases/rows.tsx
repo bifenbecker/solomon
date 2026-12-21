@@ -61,7 +61,7 @@ function Row({
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         {summary}
         <div className="text-sm text-muted-foreground">
-          {t("deleted")} <CaseTime date={item.deletedAt} dayOnly />
+          {t("deleted")} <CaseTime date={item.deletedAt} dayOnly="local" />
         </div>
         <Button
           {...focusProps}
@@ -105,8 +105,7 @@ function Row({
   )
 }
 
-type Props = {
-  items: CaseItem[]
+type Online = {
   initialOffset: number
   measurements?: VirtualItem[]
   visited?: string
@@ -118,18 +117,19 @@ type Props = {
   partyText: (item: CaseItem) => string | null | undefined
 }
 
-export function CaseRows({
-  items,
-  initialOffset,
-  visited,
-  measurements,
-  onVisit,
-  hasMore,
-  loading,
-  failed,
-  onMore,
-  partyText,
-}: Props) {
+export function CaseRows(props: { items: CaseItem[] } & (Online | { offline: true })) {
+  const { items } = props
+  const {
+    initialOffset,
+    visited,
+    measurements,
+    onVisit,
+    hasMore,
+    loading,
+    failed,
+    onMore,
+    partyText,
+  }: Partial<Online> = "offline" in props ? {} : props
   const t = useTranslations("cases")
   const scroll = useRef<HTMLElement>(null)
   const [focus, setFocus] = useState("")
@@ -160,7 +160,7 @@ export function CaseRows({
   }, [visible])
   const nearby = (virtual.range?.endIndex ?? -1) >= items.length - 5
   useEffect(() => {
-    if (nearby && hasMore && !loading && !failed) onMore()
+    if (nearby && hasMore && !loading && !failed) onMore?.()
   }, [nearby, hasMore, loading, failed, onMore])
   return (
     <div className="min-w-0 lg:overflow-hidden lg:rounded-xl lg:border lg:bg-card">
@@ -193,10 +193,10 @@ export function CaseRows({
                 <div className="bg-card max-lg:rounded-xl max-lg:border">
                   <Row
                     item={item}
-                    text={partyText(item)}
+                    text={partyText?.(item)}
                     onFocusChange={setFocus}
                     onVisit={() =>
-                      onVisit(scroll.current?.scrollTop ?? 0, virtual.takeSnapshot(), item.id)
+                      onVisit?.(scroll.current?.scrollTop ?? 0, virtual.takeSnapshot(), item.id)
                     }
                   />
                 </div>

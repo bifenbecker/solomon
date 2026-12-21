@@ -17,6 +17,7 @@ type Delivery = Notice & {
   auth: string
   p256dh: string
   locale: "uk" | "ru"
+  time_zone: string
   priority: boolean
   createdAt: Date
   attempt: number
@@ -36,7 +37,7 @@ async function deliver(row: Delivery) {
   }
   const payload = JSON.stringify({
     title: "Solomon",
-    body: describeNotice(row, row.locale).title,
+    body: describeNotice(row, row.locale, row.time_zone).title,
     url: "/notifications",
   })
   const urgency = row.priority ? "high" : "normal"
@@ -117,8 +118,7 @@ export async function runReminders(): Promise<void> {
          WHERE e.kind='hearing' OR (e.kind='deadline' AND m.role IN ('lead','lawyer'))
      )
      INSERT INTO notifications(user_id,case_id,kind,href,urgent,dedupe,event_id,minutes_before)
-     SELECT user_id,case_id,'reminder',
-       '/calendar?date='||to_char(starts_at AT TIME ZONE 'Europe/Kyiv','YYYY-MM-DD'),
+     SELECT user_id,case_id,'reminder','/calendar',
        minutes<=60, concat_ws(':','reminder',id,extract(epoch FROM starts_at),minutes,user_id),id,minutes
      FROM recipients ON CONFLICT(dedupe) DO NOTHING`,
   )
@@ -132,7 +132,7 @@ export async function runReminders(): Promise<void> {
 export async function sendPushBatch() {
   const rows = await query<Delivery>(
     `WITH jobs AS (
-       SELECT p.notification_id,p.subscription_id,s.endpoint,s.auth,s.p256dh,s.locale,
+       SELECT p.notification_id,p.subscription_id,s.endpoint,s.auth,s.p256dh,s.locale,s.time_zone,
          n.created_at AS "createdAt",p.attempts+1 AS attempt,
          (n.urgent OR (n.kind='message' AND n.href LIKE '/chats?%')) AS priority,
          n.kind,n.href,n.event_kind AS "eventKind",n.starts_at AS "startsAt",
@@ -145,7 +145,7 @@ export async function sendPushBatch() {
        JOIN "session" login ON login.id=s.session_id AND login."userId"=s.user_id
          AND login.device_id=s.device_id AND login."expiresAt">now()
        JOIN devices d ON d.id=s.device_id AND d.user_id=s.user_id
-       CROSS JOIN (SELECT extract(hour FROM now() AT TIME ZONE 'Europe/Kyiv') AS hr) local_time
+       CROSS JOIN LATERAL (SELECT extract(hour FROM now() AT TIME ZONE s.time_zone) AS hr) local_time
        WHERE d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND p.available_at<=now()
          AND p.attempts<5 AND ${pushEligible}
          AND (d.last_seen_at>=now()-interval '45 days' OR d.id=(

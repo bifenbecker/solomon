@@ -5,7 +5,6 @@ import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from "lucide-react"
-import { TZDate } from "@date-fns/tz"
 import type { CaseItem } from "@/entities/case"
 import { api } from "@/shared/api"
 import { Button, buttonVariants, Card, ListSkeleton } from "@/shared/ui"
@@ -19,15 +18,14 @@ type CaseEvent = {
   room: string
   source: string
 }
-const zone = "Europe/Kyiv"
 
 export function CaseEvents({ item }: { item: CaseItem }) {
   const t = useTranslations("cases")
-  const [year, setYear] = useState(() => new TZDate(Date.now(), zone).getFullYear())
+  const [year, setYear] = useState(() => new Date().getFullYear())
   const params = new URLSearchParams({
     caseId: item.id,
-    from: new TZDate(year, 0, 1, zone).toISOString(),
-    to: new TZDate(year + 1, 0, 1, zone).toISOString(),
+    from: new Date(year, 0, 1).toISOString(),
+    to: new Date(year + 1, 0, 1).toISOString(),
   })
   const query = useQuery({
     queryKey: ["calendar", "case", item.id, year],

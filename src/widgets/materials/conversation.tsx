@@ -22,7 +22,22 @@ function sameMatch(match: Match, other?: Match) {
   return match.id === other?.id && match.start === other.start
 }
 
-function usePosition(viewport: Viewport, rows: Row[], active: Match | undefined, query?: string) {
+export function MessageScroller({
+  viewport,
+  rows,
+  active,
+  query,
+  closeSearch,
+  children,
+}: {
+  viewport: Viewport
+  rows: readonly unknown[]
+  active?: Match
+  query?: string
+  closeSearch?: () => void
+  children: ReactNode
+}) {
+  const t = useTranslations("materials")
   const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null)
   const previous = useRef<{ active?: Match; query?: string }>({})
   const [away, setAway] = useState(false)
@@ -88,7 +103,33 @@ function usePosition(viewport: Viewport, rows: Row[], active: Match | undefined,
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     })
   }
-  return { away, latest }
+  return (
+    <div className="relative min-h-0 flex-1 border-b bg-muted">
+      <section
+        ref={viewport}
+        aria-label={t("messages")}
+        className="absolute inset-0 overflow-y-auto overscroll-contain px-2.5 py-3 [overflow-anchor:none] focus-visible:-outline-offset-2 sm:px-5 sm:py-4"
+      >
+        {children}
+      </section>
+      {away && (
+        <Button
+          variant="outline"
+          size="icon"
+          className="absolute right-3 bottom-3 rounded-full shadow-panel"
+          aria-label={t("latest")}
+          title={t("latest")}
+          onClick={() => {
+            latest()
+            if (closeSearch) closeSearch()
+            else viewport.current?.focus({ preventScroll: true })
+          }}
+        >
+          <ArrowDown className="size-5" aria-hidden="true" />
+        </Button>
+      )}
+    </div>
+  )
 }
 
 export function Conversation({
@@ -130,7 +171,6 @@ export function Conversation({
       )
     : 0
   const active = matches[index]
-  const { away, latest } = usePosition(viewport, rows, active, active ? query : undefined)
 
   useEffect(() => {
     if (searching) input.current?.focus({ preventScroll: true })
@@ -202,32 +242,16 @@ export function Conversation({
           </div>
         </search>
       )}
-      <div className="relative min-h-0 flex-1 border-b bg-muted">
-        <section
-          ref={viewport}
-          aria-label={t("messages")}
-          className="absolute inset-0 overflow-y-auto overscroll-contain px-2.5 py-3 [overflow-anchor:none] focus-visible:-outline-offset-2 sm:px-5 sm:py-4"
-        >
-          {!searching && more}
-          {children(active)}
-        </section>
-        {away && (
-          <Button
-            variant="outline"
-            size="icon"
-            className="absolute right-3 bottom-3 rounded-full shadow-panel"
-            aria-label={t("latest")}
-            title={t("latest")}
-            onClick={() => {
-              latest()
-              if (searching) search()
-              else viewport.current?.focus({ preventScroll: true })
-            }}
-          >
-            <ArrowDown className="size-5" aria-hidden="true" />
-          </Button>
-        )}
-      </div>
+      <MessageScroller
+        viewport={viewport}
+        rows={rows}
+        active={active}
+        query={active ? query : undefined}
+        closeSearch={searching ? search : undefined}
+      >
+        {!searching && more}
+        {children(active)}
+      </MessageScroller>
     </>
   )
 }

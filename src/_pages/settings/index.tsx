@@ -1,9 +1,8 @@
 "use client"
 import { useState } from "react"
-import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
-import { Bell, Download, Languages, LogOut, MonitorSmartphone } from "lucide-react"
+import { Download, Languages, LogOut, MonitorSmartphone } from "lucide-react"
 import { toast } from "sonner"
 import { AuthSettings } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
@@ -76,10 +75,6 @@ export function Settings() {
             <MonitorSmartphone />
             {t("devices")}
           </a>
-          <Link className={buttonVariants({ variant: "outline" })} href="/notifications">
-            <Bell />
-            {t("notifications")}
-          </Link>
         </div>
       </Card>
       <InstallSettings />

@@ -33,14 +33,23 @@ function watchLayout(change: () => void) {
   return () => desktop?.removeEventListener("change", change)
 }
 
-function ChatList({
+export function useChatLayout(chat: boolean, caseId?: string) {
+  useChatViewport(chat ? (caseId ? "thread" : "list") : undefined)
+  return useSyncExternalStore(
+    watchLayout,
+    () => chat && !caseId && !desktop?.matches,
+    () => chat && !caseId,
+  )
+}
+
+export function ChatList({
   items,
   selectedId,
   more,
 }: {
-  items: CaseItem[]
+  items: Pick<CaseItem, "id" | "number" | "court">[]
   selectedId?: string
-  more: ReactNode
+  more?: ReactNode
 }) {
   const t = useTranslations("materials")
   const [query, setQuery] = useState("")
@@ -110,12 +119,7 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
   const t = useTranslations("materials")
   const router = useRouter()
   const chat = mode === "chat"
-  const listOnly = useSyncExternalStore(
-    watchLayout,
-    () => chat && !caseId && !desktop?.matches,
-    () => chat && !caseId,
-  )
-  useChatViewport(chat ? (caseId ? "thread" : "list") : undefined)
+  const listOnly = useChatLayout(chat, caseId)
   const cases = useInfiniteQuery({
     queryKey: ["cases", "materials", actor.id],
     queryFn: ({ pageParam, signal }) =>

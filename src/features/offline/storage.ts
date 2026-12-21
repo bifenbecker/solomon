@@ -7,6 +7,7 @@ export type Card = Pick<
   CaseItem,
   "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"
 > & {
+  item?: CaseItem
   joinedAt?: string
   updatedAt?: string
   messages: Excerpt[]
@@ -15,6 +16,7 @@ export type Card = Pick<
 }
 export type Appointment = {
   id: string
+  caseId?: string | null
   kind: "hearing" | "deadline" | "personal"
   startsAt: string
   caseNumber: string | null
@@ -37,10 +39,13 @@ export type Pending = {
 )
 export type Snapshot = {
   userId: string
+  name?: string
+  lawyer?: boolean
   deviceId: string
   checkedAt: number
   cards: Card[]
   events: Appointment[]
+  calendarRange?: { from: number; to: number }
   queue: Pending[]
 }
 

@@ -1,7 +1,7 @@
 import { NextIntlClientProvider } from "next-intl"
 import { getLocale, getMessages, getTranslations } from "next-intl/server"
 
-type Namespace = "auth" | "cases" | "materials" | "calendar" | "registry" | "mcp" | "devices"
+type Namespace = "auth" | "cases" | "materials" | "calendar" | "registry" | "mcp" | "devices" | "offline"
 
 export function title(key: keyof typeof import("../messages/uk/shell.json")) {
   return async function generateMetadata() {

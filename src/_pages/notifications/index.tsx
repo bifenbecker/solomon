@@ -18,6 +18,7 @@ import {
   UserX,
 } from "lucide-react"
 import Link from "next/link"
+import { format } from "date-fns"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { PushSettings } from "@/features/push"
@@ -60,6 +61,8 @@ type Notice = {
   createdAt: string
   readAt: string | null
   minutesBefore: number | null
+  startsAt: string | null
+  eventKind: "hearing" | "deadline" | "personal" | null
 }
 type Inbox = { items: Notice[]; nextCursor: string | null; unread: number }
 
@@ -127,7 +130,6 @@ export function NotificationsPage() {
   const formatter = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "Europe/Kyiv",
   })
   return (
     <div className="space-y-5">
@@ -178,11 +180,16 @@ export function NotificationsPage() {
               {items.map((item) => {
                 const Icon = icons[item.label] ?? Bell
                 const createdAt = formatter.format(new Date(item.createdAt))
+                const start = item.startsAt && new Date(item.startsAt)
+                const title =
+                  start && item.eventKind
+                    ? `${t(item.eventKind)} · ${formatter.format(start)}`
+                    : item.title
                 const NoticeLink = item.href === "/devices" ? "a" : Link
                 return (
                   <li key={item.id} className="flex items-center gap-1 px-2">
                     <NoticeLink
-                      href={item.href}
+                      href={start ? `/calendar?date=${format(start, "yyyy-MM-dd")}` : item.href}
                       onClick={() => {
                         if (!item.readAt) mark.mutate(item.id)
                       }}
@@ -196,7 +203,7 @@ export function NotificationsPage() {
                         <p
                           className={`wrap-anywhere ${item.readAt ? "text-foreground" : "font-semibold text-primary"}`}
                         >
-                          {item.title}
+                          {title}
                         </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <time className="text-sm text-muted-foreground" dateTime={item.createdAt}>
@@ -214,7 +221,7 @@ export function NotificationsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`${t("markRead")}: ${item.title}, ${createdAt}`}
+                        aria-label={`${t("markRead")}: ${title}, ${createdAt}`}
                         disabled={mark.isPending}
                         onClick={(event) => markRead(event.currentTarget, item.id)}
                       >

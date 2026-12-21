@@ -1,5 +1,5 @@
-import { TZDate } from "@date-fns/tz"
 import { format } from "date-fns"
+import { useSyncExternalStore } from "react"
 
 export type CalendarEvent = {
   id: string
@@ -17,18 +17,34 @@ export type CalendarEvent = {
   editable: boolean
 }
 
-export const zone = "Europe/Kyiv"
-export const kyiv = (value: string | Date) => new TZDate(new Date(value).getTime(), zone)
 export const dayKey = (date: Date) => format(date, "yyyy-MM-dd")
+
+function subscribe(refresh: () => void) {
+  window.addEventListener("focus", refresh)
+  document.addEventListener("visibilitychange", refresh)
+  return () => {
+    window.removeEventListener("focus", refresh)
+    document.removeEventListener("visibilitychange", refresh)
+  }
+}
+
+export function useDeviceZone() {
+  return useSyncExternalStore(
+    subscribe,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    () => null,
+  )
+}
 
 export function possibleTimes(date: string, time: string) {
   const text = `${date}T${time}`
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(text)) return []
-  const [year, month, day, hour, minute] = text.split(/[-T:]/).map(Number)
-  const local = new TZDate(year, month - 1, day, hour, minute, zone)
-  return [-1, 0, 1]
-    .map((offset) => new TZDate(local.getTime() + offset * 3600000, zone))
-    .filter(
-      (option) => Number.isFinite(option.getTime()) && format(option, "yyyy-MM-dd'T'HH:mm") === text,
-    )
+  const local = new Date(text)
+  const pattern = "yyyy-MM-dd'T'HH:mm"
+  if (!Number.isFinite(local.getTime()) || format(local, pattern) !== text) return []
+  const next = new Date(local.getTime() + 86400000)
+  const change = next.getTimezoneOffset() - local.getTimezoneOffset()
+  if (change <= 0) return [local]
+  const later = new Date(local.getTime() + change * 60000)
+  return format(later, pattern) === text ? [local, later] : [local]
 }

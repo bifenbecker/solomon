@@ -43,7 +43,6 @@ export function translate(locale: string) {
 
 export function dateTime(locale: string, value: string | number) {
   return new Intl.DateTimeFormat(locale, {
-    timeZone: "Europe/Kyiv",
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value))

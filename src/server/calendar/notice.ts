@@ -2,15 +2,6 @@ import ru from "../../messages/ru/calendar.json" with { type: "json" }
 import uk from "../../messages/uk/calendar.json" with { type: "json" }
 
 const messages = { ru, uk }
-const dateOptions = {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "Europe/Kyiv",
-} as const
-const dates = {
-  ru: new Intl.DateTimeFormat("ru", dateOptions),
-  uk: new Intl.DateTimeFormat("uk", dateOptions),
-}
 
 export type Notice = {
   kind: string
@@ -21,16 +12,21 @@ export type Notice = {
 }
 
 // Only translated labels and the scheduled time may appear on the lock screen.
-export function describeNotice(item: Notice, locale: keyof typeof messages) {
+export function describeNotice(item: Notice, locale: keyof typeof messages, timeZone?: string) {
   const calendar = messages[locale]
   const key =
     item.kind === "message" && item.href.startsWith("/documents?")
       ? "document"
       : (item.detail ?? item.kind)
   const label = Object.hasOwn(calendar.notice, key) ? (key as keyof typeof calendar.notice) : "other"
-  const title =
-    item.eventKind && item.startsAt
-      ? `${calendar[item.eventKind]} · ${dates[locale].format(item.startsAt)}`
-      : calendar.notice[label]
+  let title = item.eventKind && item.startsAt ? calendar[item.eventKind] : calendar.notice[label]
+  if (item.eventKind && item.startsAt && timeZone) {
+    const date = item.startsAt.toLocaleString(locale, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone,
+    })
+    title += ` · ${date}`
+  }
   return { label, title }
 }

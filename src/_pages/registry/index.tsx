@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, CheckCircle2, Clock3, ExternalLink, RefreshCw } from "lucide-react"
 import Link from "next/link"
-import { useFormatter, useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post } from "@/shared/api"
 import { useActor } from "@/shared/session"
@@ -109,9 +109,8 @@ function MatchChoices() {
 
 function StatusPanel() {
   const t = useTranslations("registry")
-  const format = useFormatter()
-  const date = (iso: string) =>
-    format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Kyiv" })
+  const format = new Intl.DateTimeFormat(useLocale(), { dateStyle: "medium", timeStyle: "short" })
+  const date = (iso: string) => format.format(new Date(iso))
   const sourceName = (name: string | null) => {
     if (!name) return t("title")
     if (name === "stages" || name === "hearings" || name === "decisions") return t(name)

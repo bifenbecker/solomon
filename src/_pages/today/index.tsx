@@ -1,6 +1,6 @@
 "use client"
 import Link from "next/link"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useFormatter, useTranslations } from "next-intl"
@@ -16,38 +16,100 @@ import {
 } from "lucide-react"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, buttonVariants, Card, Input } from "@/shared/ui"
+import { Badge, Button, buttonVariants, Card, Input, ListSkeleton } from "@/shared/ui"
+import type { Snapshot } from "@/features/offline/storage"
 import type { today } from "@/server/today"
+import { dayKey, useDeviceZone } from "../calendar/model"
 
 type Summary = Awaited<ReturnType<typeof today>>
-const zone = "Europe/Kyiv"
-const day = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: zone,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
 const row =
   "flex min-h-14 items-center justify-between gap-3 py-3 hover:text-primary hover:underline underline-offset-4"
-export function Today({ initial }: { initial: Summary }) {
+
+export function Today({ saved }: { saved?: Snapshot }) {
+  const zone = useDeviceZone()
+  if (!zone) return <ListSkeleton variant="calendar" />
+  return saved ? <SavedToday saved={saved} /> : <LiveToday zone={zone} />
+}
+
+function SavedToday({ saved }: { saved: Snapshot }) {
+  const [now, setNow] = useState(() => new Date())
+  const today = dayKey(now)
+  const start = new Date(now).setHours(0, 0, 0, 0)
+  const end = new Date(now).setHours(7 * 24, 0, 0, 0)
+  const events = saved.events
+    .filter((event) => {
+      const at = Date.parse(event.startsAt)
+      return at >= start && at < end
+    })
+    .map(({ id, kind, caseNumber, startsAt, court }) => ({
+      id,
+      kind,
+      at: startsAt,
+      number: caseNumber,
+      court,
+      day: dayKey(new Date(startsAt)) === today,
+    }))
+  const next = events.find((event) => event.kind !== "personal" && Date.parse(event.at) > now.getTime())
+  const refreshAt = Math.min(new Date(now).setHours(24, 0, 0, 0), next ? Date.parse(next.at) : Infinity)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setNow(new Date()), refreshAt - Date.now() + 250)
+    return () => window.clearTimeout(timer)
+  }, [refreshAt])
+  const hearing = events.find(
+    (event) => event.kind === "hearing" && Date.parse(event.at) >= now.getTime(),
+  )
+  const updates = saved.cards.slice(0, 6).map(({ id, number, court, stage, role, updatedAt }) => ({
+    id,
+    number,
+    court,
+    stage: role === "client" ? "" : stage,
+    updatedAt,
+  }))
+  return <Dashboard data={{ now: now.toISOString(), events, hearing, updates }} />
+}
+
+function LiveToday({ zone }: { zone: string }) {
   const actor = useActor()
+  const t = useTranslations("common")
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["today", actor.id, zone],
+    queryFn: ({ signal }) => api<Summary>(`/api/today?${new URLSearchParams({ zone })}`, { signal }),
+    refetchOnWindowFocus: "always",
+  })
+  const refreshAt = data?.refreshAt
+  useEffect(() => {
+    if (!refreshAt) return
+    const timer = window.setTimeout(() => void refetch(), Math.max(1000, refreshAt - Date.now() + 250))
+    return () => window.clearTimeout(timer)
+  }, [refreshAt, refetch])
+  return (
+    <>
+      {isError && (
+        <p role="alert">
+          {t("error")}{" "}
+          <Button variant="link" onClick={() => void refetch()}>
+            {t("retry")}
+          </Button>
+        </p>
+      )}
+      {data ? <Dashboard data={data} /> : !isError && <ListSkeleton variant="calendar" />}
+    </>
+  )
+}
+
+type SavedSummary = Pick<Summary, "now" | "events"> & {
+  hearing?: Summary["events"][number]
+  updates: Pick<Snapshot["cards"][number], "id" | "number" | "court" | "stage" | "updatedAt">[]
+}
+
+function Dashboard({ data }: { data: Summary | SavedSummary }) {
+  const zone = useDeviceZone() ?? "UTC"
   const cache = useQueryClient()
   const router = useRouter()
   const t = useTranslations("common")
   const f = useFormatter()
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["today", actor.id],
-    queryFn: () => api<Summary>("/api/today"),
-    initialData: initial,
-    refetchOnWindowFocus: "always",
-  })
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => void refetch(),
-      Math.max(1000, data.refreshAt - Date.now() + 250),
-    )
-    return () => window.clearTimeout(timer)
-  }, [data.refreshAt, refetch])
+  const live = "pending" in data
+  const prefetch = live ? undefined : false
   function date(at: string) {
     return f.dateTime(new Date(at), { timeZone: zone, day: "numeric", month: "short" })
   }
@@ -66,7 +128,11 @@ export function Today({ initial }: { initial: Summary }) {
           <ul className="mt-2 divide-y">
             {items.map((event) => (
               <li key={event.id}>
-                <Link className={row} href={`/calendar?date=${day.format(new Date(event.at))}`}>
+                <Link
+                  prefetch={prefetch}
+                  className={row}
+                  href={`/calendar?date=${dayKey(new Date(event.at))}`}
+                >
                   <time
                     className="shrink-0 text-sm font-semibold tabular-nums text-primary"
                     dateTime={event.at}
@@ -93,6 +159,7 @@ export function Today({ initial }: { initial: Summary }) {
         )}
         {!deadlines && (
           <Link
+            prefetch={prefetch}
             href="/calendar"
             className={buttonVariants({ variant: "outline", className: "mt-5 w-full" })}
           >
@@ -116,56 +183,51 @@ export function Today({ initial }: { initial: Summary }) {
           })}
         </span>
       </header>
-      <div className="flex flex-wrap gap-3">
-        <form
-          className="relative min-w-0 flex-1 basis-64"
-          onSubmit={(event) => {
-            event.preventDefault()
-            cache.setQueryData(
-              ["case-search"],
-              String(new FormData(event.currentTarget).get("search") ?? "").trim(),
-            )
-            router.push("/cases")
-          }}
-        >
-          <Input
-            type="search"
-            name="search"
-            maxLength={512}
-            autoComplete="off"
-            spellCheck={false}
-            aria-label={t("search")}
-            placeholder={t("search")}
-            className="pr-12"
-          />
-          <Button
-            type="submit"
-            variant="ghost"
-            size="icon"
-            className="absolute top-0 right-0"
-            aria-label={t("search")}
+      {live && (
+        <div className="flex flex-wrap gap-3">
+          <form
+            className="relative min-w-0 flex-1 basis-64"
+            onSubmit={(event) => {
+              event.preventDefault()
+              cache.setQueryData(
+                ["case-search"],
+                String(new FormData(event.currentTarget).get("search") ?? "").trim(),
+              )
+              router.push("/cases")
+            }}
           >
-            <Search />
-          </Button>
-        </form>
-        <Link href="/cases/new" className={buttonVariants({ className: "max-sm:grow" })}>
-          <Plus />
-          {t("add")}
-        </Link>
-      </div>
-      {isError && (
-        <p role="alert">
-          {t("error")}{" "}
-          <Button variant="link" onClick={() => void refetch()}>
-            {t("retry")}
-          </Button>
-        </p>
+            <Input
+              type="search"
+              name="search"
+              maxLength={512}
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t("search")}
+              placeholder={t("search")}
+              className="pr-12"
+            />
+            <Button
+              type="submit"
+              variant="ghost"
+              size="icon"
+              className="absolute top-0 right-0"
+              aria-label={t("search")}
+            >
+              <Search />
+            </Button>
+          </form>
+          <Link href="/cases/new" className={buttonVariants({ className: "max-sm:grow" })}>
+            <Plus />
+            {t("add")}
+          </Link>
+        </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[1.45fr_1fr]">
         <aside className="space-y-3 lg:col-start-2 lg:row-start-1">
           {data.hearing && (
             <Link
-              href={`/calendar?date=${day.format(new Date(data.hearing.at))}`}
+              prefetch={prefetch}
+              href={`/calendar?date=${dayKey(new Date(data.hearing.at))}`}
               className="block rounded-xl bg-primary p-4 text-primary-foreground wrap-anywhere hover:underline underline-offset-4"
             >
               <span className="block text-sm">{t("nextHearing")}</span>
@@ -181,20 +243,22 @@ export function Today({ initial }: { initial: Summary }) {
             </Link>
           )}
           {agenda(false)}
-          <Link
-            className="flex min-h-11 items-center gap-2 px-2 text-sm text-muted-foreground underline underline-offset-4"
-            href="/registry"
-          >
-            {data.failed
-              ? t("sourceError")
-              : data.published
-                ? t("status", { date: date(data.published) })
-                : t("noSync")}
-          </Link>
+          {live && (
+            <Link
+              className="flex min-h-11 items-center gap-2 px-2 text-sm text-muted-foreground underline underline-offset-4"
+              href="/registry"
+            >
+              {data.failed
+                ? t("sourceError")
+                : data.published
+                  ? t("status", { date: date(data.published) })
+                  : t("noSync")}
+            </Link>
+          )}
         </aside>
         <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-1">
           {agenda(true)}
-          {data.pending.length > 0 && (
+          {live && data.pending.length > 0 && (
             <Card className="sm:p-6">
               <h2 className="flex items-center gap-2 text-xl">
                 <Users className="size-5" />
@@ -208,40 +272,47 @@ export function Today({ initial }: { initial: Summary }) {
               ))}
             </Card>
           )}
-          <Card className="sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xl">{t("updates")}</h2>
-              <Link className={buttonVariants({ variant: "link" })} href="/cases">
-                {t("all")}
-                <ArrowRight />
-              </Link>
-            </div>
-            {data.updates.length ? (
-              <ul className="divide-y">
-                {data.updates.map((item) => (
-                  <li key={item.id}>
-                    <Link href={`/cases/${item.id}`} className={row}>
-                      <span className="wrap-anywhere">
-                        <strong className="text-primary">№ {item.number}</strong>
-                        <span className="block text-sm text-muted-foreground">
-                          {[item.court, item.stage].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      <time className="shrink-0 text-sm text-muted-foreground" dateTime={item.updatedAt}>
-                        {date(item.updatedAt)}
-                      </time>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="mt-3 border-t pt-5">
-                <FolderOpen className="mb-3 size-8 text-muted-foreground" />
-                <h3>{t("noCases")}</h3>
-                <p className="mt-1 text-muted-foreground">{t("emptyHint")}</p>
+          {(live || data.updates.length > 0) && (
+            <Card className="sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xl">{t("updates")}</h2>
+                <Link prefetch={prefetch} className={buttonVariants({ variant: "link" })} href="/cases">
+                  {t("all")}
+                  <ArrowRight />
+                </Link>
               </div>
-            )}
-          </Card>
+              {data.updates.length ? (
+                <ul className="divide-y">
+                  {data.updates.map((item) => (
+                    <li key={item.id}>
+                      <Link prefetch={prefetch} href={`/cases/${item.id}`} className={row}>
+                        <span className="wrap-anywhere">
+                          <strong className="text-primary">№ {item.number}</strong>
+                          <span className="block text-sm text-muted-foreground">
+                            {[item.court, item.stage].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        {item.updatedAt && (
+                          <time
+                            className="shrink-0 text-sm text-muted-foreground"
+                            dateTime={item.updatedAt}
+                          >
+                            {date(item.updatedAt)}
+                          </time>
+                        )}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="mt-3 border-t pt-5">
+                  <FolderOpen className="mb-3 size-8 text-muted-foreground" />
+                  <h3>{t("noCases")}</h3>
+                  <p className="mt-1 text-muted-foreground">{t("emptyHint")}</p>
+                </div>
+              )}
+            </Card>
+          )}
         </div>
       </div>
     </section>

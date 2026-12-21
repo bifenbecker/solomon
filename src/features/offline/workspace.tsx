@@ -8,7 +8,6 @@ import { useActor } from "@/shared/session"
 import { Button } from "@/shared/ui"
 import { translate } from "./locale"
 import { registerWorker } from "./installer"
-import { offlineSection } from "./section"
 import { lock, messages, queue, refresh, unlock, unlocked, unsupported, useOffline } from "./model"
 import { clearOffline, clearOtherDevice, invalidate, ttl, watchVault } from "./storage"
 import { checkActor, type QueueEvent } from "./sync"
@@ -71,7 +70,7 @@ export function OfflineSync() {
     void isolated.then(() => {
       if (!active) return
       if (!navigator.onLine && navigator.serviceWorker.controller) {
-        location.replace(`/offline#${offlineSection(new URL(location.href))}`)
+        location.reload()
       } else prepare()
     }, failed)
 

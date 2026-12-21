@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
-import { dayKey, kyiv, possibleTimes, type CalendarEvent } from "./model"
+import { dayKey, possibleTimes, type CalendarEvent } from "./model"
 
 function canSchedule(item: CaseItem) {
   return (item.role === "lead" || item.role === "lawyer") && !item.archivedAt && !item.deletedAt
@@ -177,7 +177,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
   const [reminders, setReminders] = useState(event?.reminders ?? [1440, 60, 15])
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<{ message: string; slot?: string }>()
-  const start = event ? kyiv(event.startsAt) : date
+  const start = event ? new Date(event.startsAt) : date
   const {
     register,
     handleSubmit,
@@ -234,7 +234,7 @@ export function EventDialog({ date, event, title, caseId, finalFocus, onClose }:
           nonce: event ? undefined : nonce,
           kind,
           updatedAt: event?.updatedAt,
-          startsAt: new Date(chosen.getTime()).toISOString(),
+          startsAt: chosen.toISOString(),
           reminders,
         }
         const path = event ? `/api/calendar/${encodeURIComponent(id)}` : "/api/calendar"

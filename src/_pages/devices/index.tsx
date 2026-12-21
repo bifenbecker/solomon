@@ -13,6 +13,9 @@ import { PasswordInput } from "@/features/auth/password"
 import { clearOffline } from "@/features/offline/storage"
 import { api, ApiProblem, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
+import { cn } from "@/shared/lib/utils"
+import { MobileNavigation } from "@/widgets/shell"
+import { useDeviceZone } from "../calendar/model"
 import {
   Badge,
   Brand,
@@ -76,7 +79,7 @@ function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "si
   )
 }
 
-type Props = { initial: DeviceState; name: string }
+type Props = { initial: DeviceState; name: string; lawyer: boolean }
 
 export function DevicesPage(props: Props) {
   const t = useTranslations("devices")
@@ -117,7 +120,7 @@ export function DevicesPage(props: Props) {
   return <DeviceFlow {...props} />
 }
 
-function DeviceFlow({ initial, name }: Props) {
+function DeviceFlow({ initial, name, lawyer }: Props) {
   const t = useTranslations("devices")
   const common = useTranslations("common")
   const locale = useLocale()
@@ -206,12 +209,15 @@ function DeviceFlow({ initial, name }: Props) {
       setLoadFailed(true)
     }
   }, [])
+  const timeZone = useDeviceZone()
   const formatDate = (date: string) =>
-    new Date(date).toLocaleString(locale, {
-      dateStyle: "medium",
-      timeStyle: "short",
-      timeZone: "Europe/Kyiv",
-    })
+    timeZone
+      ? new Date(date).toLocaleString(locale, {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone,
+        })
+      : "…"
 
   function back() {
     setStep("start")
@@ -332,8 +338,13 @@ function DeviceFlow({ initial, name }: Props) {
     await refetch()
   }
 
-  return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-5 px-4 py-6 sm:py-12">
+  const content = (
+    <main
+      className={cn(
+        "mx-auto flex min-h-dvh max-w-xl flex-col gap-5 px-4 py-6 sm:py-12",
+        trusted && "max-md:min-h-full",
+      )}
+    >
       <header className="flex items-center justify-between gap-2">
         <Brand />
         <Button
@@ -764,5 +775,12 @@ function DeviceFlow({ initial, name }: Props) {
         )}
       </Dialog>
     </main>
+  )
+  if (!trusted) return content
+  return (
+    <div data-workspace>
+      <div data-workspace-scroll>{content}</div>
+      <MobileNavigation lawyer={lawyer} />
+    </div>
   )
 }

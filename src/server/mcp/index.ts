@@ -1,24 +1,14 @@
 import { createHash, randomBytes } from "node:crypto"
 import { z } from "zod"
 import { callSchema, caseResult, hearingResult, proposalResult } from "../../../mcp/protocol.ts"
-import { authorize, type Actor } from "../access.ts"
+import { authorize, authorizeRole, type Actor, type Role } from "../access.ts"
 import { verifyConfirmation } from "../auth/index.ts"
 import { hasEvent } from "../calendar/events.ts"
 import { type query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 
-const grantInput = z.strictObject({
-  action: z.literal("grant"),
-  password: z.string().min(1).max(128),
-  minutes: z.literal([15, 30, 60]),
-  caseIds: z
-    .array(z.uuid())
-    .min(1)
-    .max(20)
-    .refine((ids) => new Set(ids).size === ids.length),
-})
 const command = z.union([
-  grantInput,
+  z.strictObject({ action: z.literal("grant"), password: z.string().min(1).max(128) }),
   z.strictObject({ action: z.enum(["revoke", "approve", "reject"]), id: z.uuid() }),
 ])
 
@@ -39,6 +29,11 @@ async function checkDevice(q: typeof query, actor: Actor, issuing = false) {
 
 type DashboardCase = { caseId: string; number: string; court: string; proceeding: string }
 
+async function authorizedRows<T extends { role: Role }>(rows: T[]) {
+  for (const role of new Set(rows.map((row) => row.role))) await authorizeRole(role, "mcp")
+  return rows.map(({ role: _role, ...item }) => item)
+}
+
 export async function dashboard(actor: Actor) {
   return transaction(async (q) => {
     await checkDevice(q, actor)
@@ -48,58 +43,54 @@ export async function dashboard(actor: Actor) {
        WHERE p.grant_id=g.id AND g.user_id=$1 AND p.starts_at <= clock_timestamp()`,
       [actor.id],
     )
-    const scopes = await q<DashboardCase & { id: string; expiresAt: Date }>(
-      `SELECT a.grant_id AS id, a.case_id AS "caseId", a.number, a.court, c.proceeding, a.expires_at AS "expiresAt"
-       FROM mcp_access a JOIN cases c ON c.id=a.case_id
-       WHERE a.user_id=$1 ORDER BY a.expires_at, a.number, a.case_id FOR SHARE`,
+    const accounts = await q<{ id: string }>(
+      `SELECT id FROM mcp_active_grants WHERE user_id=$1 AND expires_at IS NULL ORDER BY id FOR SHARE`,
+      [actor.id],
+    )
+    const scopes = await q<DashboardCase & { id: string; expiresAt: Date; role: Role }>(
+      `SELECT grant_id AS id, case_id AS "caseId", number, court, proceeding, expires_at AS "expiresAt", role
+       FROM mcp_access WHERE user_id=$1 AND expires_at IS NOT NULL
+       ORDER BY expires_at, number, case_id FOR SHARE`,
       [actor.id],
     )
     const grants = new Map<string, { id: string; expiresAt: Date; cases: DashboardCase[] }>()
-    const checked = new Set<string>()
-    for (const { id, expiresAt, ...item } of scopes) {
-      if (!checked.has(item.caseId)) {
-        await authorize(actor, item.caseId, "mcp", q)
-        checked.add(item.caseId)
-      }
+    for (const { id, expiresAt, ...item } of await authorizedRows(scopes)) {
       const grant = grants.get(id) ?? { id, expiresAt, cases: [] }
       grant.cases.push(item)
       grants.set(id, grant)
     }
-    const proposals = await q(
+    const proposals = await q<
+      DashboardCase & { id: string; kind: string; startsAt: Date; expiresAt: Date | null; role: Role }
+    >(
       `SELECT p.id, p.kind, p.starts_at AS "startsAt", a.case_id AS "caseId",
-              a.number, a.court, c.proceeding, a.expires_at AS "expiresAt"
+              a.number, a.court, a.proceeding, a.expires_at AS "expiresAt", a.role
        FROM mcp_proposals p JOIN mcp_access a USING(grant_id,case_id)
-       JOIN cases c ON c.id=a.case_id
-       WHERE a.user_id=$1 AND p.case_id=ANY($2::text[]) AND p.starts_at>clock_timestamp()
-       ORDER BY p.starts_at, p.id`,
-      [actor.id, [...checked]],
+       WHERE a.user_id=$1 AND p.starts_at>clock_timestamp()
+       ORDER BY p.starts_at, p.id FOR SHARE OF a`,
+      [actor.id],
     )
-    return { grants: [...grants.values()], proposals }
+    return {
+      grants: [...grants.values(), ...accounts.map(({ id }) => ({ id, expiresAt: null, cases: [] }))],
+      proposals: await authorizedRows(proposals),
+    }
   })
 }
 
-async function issue(q: typeof query, actor: Actor, input: z.infer<typeof grantInput>) {
+async function issue(q: typeof query, actor: Actor) {
   await q("DELETE FROM mcp_grants WHERE user_id=$1 AND expires_at <= clock_timestamp()", [actor.id])
   const [limit] = await q(
-    "SELECT 1 FROM mcp_grants WHERE user_id=$1 AND EXISTS (SELECT 1 FROM mcp_scope WHERE grant_id=mcp_grants.id) OFFSET 4 LIMIT 1",
+    `SELECT 1 FROM mcp_grants WHERE user_id=$1
+     AND (expires_at IS NULL OR EXISTS (SELECT 1 FROM mcp_scope WHERE grant_id=mcp_grants.id))
+     OFFSET 4 LIMIT 1`,
     [actor.id],
   )
   if (limit) throw new HttpError(429, "mcp_limit")
-  for (const id of input.caseIds) await authorize(actor, id, "mcp", q)
   const token = randomBytes(32).toString("base64url")
-  const [grant] = await q<{ id: string; expiresAt: Date }>(
-    `INSERT INTO mcp_grants(user_id,device_id,token_hash,expires_at)
-     VALUES ($1,$2,$3,clock_timestamp()+make_interval(mins => $4))
+  const [grant] = await q<{ id: string; expiresAt: null }>(
+    `INSERT INTO mcp_grants(user_id,device_id,token_hash) VALUES ($1,$2,$3)
      RETURNING id,expires_at AS "expiresAt"`,
-    [actor.id, actor.deviceId, digest(token), input.minutes],
+    [actor.id, actor.deviceId, digest(token)],
   )
-  const rows = await q(
-    `INSERT INTO mcp_scope(grant_id,user_id,case_id)
-     SELECT $1,$2,id FROM cases WHERE id=ANY($3::text[]) AND archived_at IS NULL AND deleted_at IS NULL
-     RETURNING case_id`,
-    [grant.id, actor.id, input.caseIds],
-  )
-  if (rows.length !== input.caseIds.length) throw new HttpError(403, "forbidden")
   return { ...grant, token }
 }
 
@@ -111,7 +102,7 @@ export async function manage(actor: Actor, headers: Headers, data: unknown) {
   }
   return transaction(async (q) => {
     await checkDevice(q, actor, input.action === "grant")
-    if (input.action === "grant") return issue(q, actor, input)
+    if (input.action === "grant") return issue(q, actor)
     if (input.action === "revoke") {
       await q("DELETE FROM mcp_grants WHERE id=$1 AND user_id=$2", [input.id, actor.id])
       return { ok: true }
@@ -147,25 +138,32 @@ export async function invoke(authorization: string | null, data: unknown) {
   if (!token) throw new HttpError(401, "unauthorized")
   const input = callSchema.parse(data)
   return transaction(async (q) => {
-    const [grant] = await q<{ id: string; user_id: string; device_id: string }>(
-      `SELECT id,user_id,device_id FROM mcp_grants WHERE token_hash=$1 AND expires_at>clock_timestamp()
-       ${input.tool === "propose_event" ? "FOR UPDATE" : "FOR SHARE"}`,
+    const [grant] = await q<{ id: string; user_id: string; expires_at: Date | null }>(
+      `SELECT id,user_id,expires_at FROM mcp_active_grants WHERE token_hash=$1
+       ${input.tool === "propose_event" ? "FOR NO KEY UPDATE" : "FOR SHARE"}`,
       [digest(token)],
     )
     if (!grant) throw new HttpError(401, "unauthorized")
-    const rows = await q<z.infer<typeof caseResult>["items"][number]>(
-      `SELECT case_id AS "caseId",number,court,stage FROM mcp_access
-       WHERE grant_id=$1 AND ($2::text IS NULL OR case_id=$2) ORDER BY number,case_id FOR SHARE`,
-      [grant.id, input.tool === "list_cases" ? null : input.caseId],
-    )
-    if (!rows.length) throw new HttpError(403, "forbidden")
-    const actor: Actor = { id: grant.user_id, deviceId: grant.device_id, lawyer: true, name: "" }
-    for (const { caseId } of rows) await authorize(actor, caseId, "mcp", q)
     if (input.tool === "list_cases") {
-      return caseResult.parse({
-        items: rows.filter((row) => !input.number || row.number === input.number),
-      })
+      const pageSize = 50
+      const rows = await q<z.infer<typeof caseResult>["items"][number] & { role: Role }>(
+        `SELECT case_id AS "caseId",number,court,stage,role FROM mcp_access
+         WHERE grant_id=$1 AND ($2::text IS NULL OR number=$2)
+           AND ($3::text IS NULL OR (number,case_id)>($3,$4))
+         ORDER BY number,case_id LIMIT $5 FOR SHARE`,
+        [grant.id, input.number, input.cursor?.number, input.cursor?.caseId, pageSize + 1],
+      )
+      const items = await authorizedRows(rows)
+      if (items.length <= pageSize) return caseResult.parse({ items })
+      const { number, caseId } = items[pageSize - 1]
+      return caseResult.parse({ items: items.slice(0, pageSize), nextCursor: { number, caseId } })
     }
+    const [access] = await q<{ role: Role }>(
+      `SELECT role FROM mcp_access WHERE grant_id=$1 AND case_id=$2 FOR SHARE`,
+      [grant.id, input.caseId],
+    )
+    if (!access) throw new HttpError(403, "forbidden")
+    await authorizeRole(access.role, "mcp")
     if (input.tool === "list_hearings") {
       const dates = await q<{ starts_at: Date }>(
         `SELECT starts_at FROM events WHERE case_id=$1 AND kind='hearing'
@@ -176,6 +174,12 @@ export async function invoke(authorization: string | null, data: unknown) {
     }
     const startsAt = new Date(input.startsAt)
     if (!Number.isFinite(startsAt.getTime())) throw new HttpError(400, "invalid_input")
+    if (grant.expires_at === null) {
+      await q(
+        `INSERT INTO mcp_scope(grant_id,user_id,case_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+        [grant.id, grant.user_id, input.caseId],
+      )
+    }
     const [created] = await q(
       `INSERT INTO mcp_proposals(grant_id,case_id,kind,starts_at)
        SELECT grant_id,case_id,$3,$4::timestamptz FROM mcp_access

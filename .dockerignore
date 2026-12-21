@@ -12,6 +12,7 @@
 !mcp
 mcp/*
 !mcp/protocol.ts
+!mcp/server.ts
 !package*.json
 !tsconfig.json
 !next.config.mjs
