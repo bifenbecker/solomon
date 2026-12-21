@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import { useActor } from "@/shared/session"
 import { Button, Card } from "@/shared/ui"
 import { dateTime, translate } from "./locale"
+import { registerWorker } from "./installer"
 import {
   inspect,
   lock,
@@ -59,10 +60,11 @@ export function OfflineSync() {
       if (prepared) void inspect(actor).catch(fail)
       else unsupported()
     }
+    const failed = () => {
+      if (active) unsupported("unprepared")
+    }
     const prepare = () =>
-      void navigator.serviceWorker
-        .register("/sw.js", { scope: "/", updateViaCache: "none" })
-        .then(() => navigator.serviceWorker.ready)
+      void registerWorker()
         .then((registration) => {
           if (!active) return
           void cache.invalidateQueries({ queryKey: ["push"] })
@@ -72,17 +74,13 @@ export function OfflineSync() {
           port1.onmessage = ({ data }) => {
             port1.close()
             if (!active) return
-            prepared = !!(
-              data &&
-              window.PublicKeyCredential &&
-              window.indexedDB &&
-              window.BroadcastChannel
-            )
+            if (!data) return failed()
+            prepared = !!(window.PublicKeyCredential && window.indexedDB && window.BroadcastChannel)
             reset()
           }
           registration.active?.postMessage("prepare-offline", [port2])
         })
-        .catch(fail)
+        .catch(failed)
     prepare()
 
     const unwatch = "BroadcastChannel" in window ? watchVault(reset) : undefined
@@ -213,6 +211,12 @@ export function OfflineSettings() {
           <Button type="button" disabled={busy} onClick={() => void unlock(actor).catch(error)}>
             <Fingerprint aria-hidden="true" />
             {t(status === "off" ? "enable" : "unlock")}
+          </Button>
+        )}
+        {status === "unprepared" && (
+          <Button type="button" onClick={() => location.reload()}>
+            <RefreshCw aria-hidden="true" />
+            {t("retry")}
           </Button>
         )}
         {checkedAt > 0 && (

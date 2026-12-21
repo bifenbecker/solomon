@@ -112,7 +112,10 @@ function Panel({ caseId, mode, initialClientId }: Props) {
       <Composer scope={scope} maxFileBytes={maxFileBytes} drafts={drafts} onDenied={onDenied} />
     )
   return (
-    <Card className="overflow-hidden p-0">
+    <Card
+      className="overflow-hidden p-0"
+      data-unsent={[...drafts].some(([id, value]) => id !== (clientId ?? "") && value) || undefined}
+    >
       {channels.isError && warning}
       {channels.data.role === "lead" && <HistoryShare caseId={caseId} />}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3 sm:p-4">

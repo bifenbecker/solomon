@@ -93,7 +93,11 @@ export function Composer({
 
   if (accessLost(keys.error)) return null
   return (
-    <form onSubmit={submit} className="space-y-2 bg-card p-3 sm:p-4">
+    <form
+      onSubmit={submit}
+      data-unsent={busy || !!text || !!file || undefined}
+      className="space-y-2 bg-card p-3 sm:p-4"
+    >
       {file && (
         <div className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 text-sm">
           <span className="truncate">{file.name}</span>
