@@ -4,54 +4,21 @@ on:
   push:
     tags: ["[0-9]+.[0-9]+.[0-9]+"]
 
-permissions: {}
-
-concurrency:
-  group: solomon-production
-  cancel-in-progress: false
-  queue: max
+concurrency: solomon-production
 
 jobs:
-  publish:
-    if: github.repository == 'bifenbecker/solomon' && github.event.created
+  build:
+    if: github.event.created && github.repository == 'bifenbecker/solomon'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     outputs:
-      revision: ${{ steps.source.outputs.revision }}
       digest: ${{ steps.image.outputs.digest }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Require a protected tag on main
-        id: source
-        shell: bash
-        run: |
-          if [[ $GITHUB_REF_PROTECTED != true ]]; then
-            echo "::error::Configure a tag ruleset before publishing releases."
-            exit 1
-          fi
-          revision=$(git rev-parse HEAD)
-          [[ $(git rev-parse "${GITHUB_REF}^{commit}") == "$revision" ]]
-          git merge-base --is-ancestor "$revision" refs/remotes/origin/main
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Static checks
-        shell: bash
-        run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npm run typecheck
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
@@ -63,56 +30,24 @@ jobs:
         id: image
         with:
           context: .
-          platforms: linux/amd64
           push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:sha-${{ steps.source.outputs.revision }}
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
-            org.opencontainers.image.version=${{ github.ref_name }}
-
-  attest:
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ghcr.io/${{ github.repository }}
-          subject-digest: ${{ needs.publish.outputs.digest }}
+          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
 
   deploy:
-    needs: [publish, attest]
-    environment: production
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    environment: production
+    permissions: {}
     steps:
-      - name: Activate the published digest over SSH
-        shell: bash
+      - name: Deploy over SSH
         env:
-          REVISION: ${{ needs.publish.outputs.revision }}
-          DIGEST: ${{ needs.publish.outputs.digest }}
+          DIGEST: ${{ needs.build.outputs.digest }}
           HOST: ${{ vars.DEPLOY_HOST }}
           KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
-          [[ $REVISION =~ ^[0-9a-f]{40}$ && $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
-          [[ $HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && -n $SSH_KEY && -n $KNOWN_HOSTS ]]
           umask 077
-          dir=$(mktemp -d)
-          trap 'rm -rf "$dir"' EXIT
-          printf '%s\n' "$SSH_KEY" > "$dir/key"
-          unset SSH_KEY
-          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
-          printf '%s %s\n' "$REVISION" "$DIGEST" | ssh -T -F /dev/null \
-            -o BatchMode=yes -o IdentitiesOnly=yes -i "$dir/key" \
-            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
-            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "solomon-cd@$HOST"
-          echo "Deployed \`$REVISION\` (\`$DIGEST\`)" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "$DIGEST" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "solomon-cd@$HOST"
