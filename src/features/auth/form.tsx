@@ -1,8 +1,8 @@
 "use client"
 
 import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
-import { useTranslations } from "next-intl"
-import { useState } from "react"
+import { useLocale, useTranslations } from "next-intl"
+import { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
@@ -24,11 +24,18 @@ type Fields = {
 }
 
 const trim = (value: string) => value.trim()
+const authErrors: Record<string, string> = {
+  invalid_login: "badLogin",
+  invalid_passkey: "keyError",
+  registration_failed: "registrationFailed",
+  rate_limit: "limit",
+}
 
 export function AuthForm({ registering, invited }: { registering: boolean; invited: boolean }) {
   const t = useTranslations("auth")
+  const locale = useLocale()
   const [action, setAction] = useState<"idle" | "passkey" | "login">("idle")
-  const [error, setError] = useState("")
+  const [error, setError] = useState<{ key: string; detail?: string; locale: string }>()
   const [offerLogin, setOfferLogin] = useState(false)
   const [destination, setDestination] = useState("")
   const {
@@ -41,15 +48,20 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     formState: { errors, isSubmitting },
   } = useForm<Fields>({ reValidateMode: "onChange" })
   const busy = action !== "idle" || isSubmitting || !!destination
-  function report(message: string) {
-    setError(message)
-    toast.error(message, { id: "auth" })
+  useEffect(() => {
+    toast.dismiss("auth")
+  }, [locale])
+  function report(fallback: string, reason?: unknown) {
+    const problem = reason instanceof ApiProblem ? reason : undefined
+    const key = (problem && authErrors[problem.code]) || fallback
+    setError({ key, detail: problem?.detail, locale })
+    toast.error(problem?.detail ?? t(key), { id: "auth" })
   }
   async function enter(created: boolean) {
     const session = await api<SessionState>("/api/me")
     if (session.status === "guest") {
       setOfferLogin(registering)
-      report(t("cookies"))
+      report("cookies")
       return
     }
     const next =
@@ -65,12 +77,12 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     window.location.replace(next)
   }
   async function submit(values: Fields, create: boolean) {
-    setError("")
+    setError(undefined)
     toast.dismiss("auth")
     try {
       const phone = await resolvePhone(values.phone)
       if (phone === "badPhone" || phone === "ambiguousPhone") {
-        setFieldError("phone", { message: t(phone) }, { shouldFocus: true })
+        setFieldError("phone", { message: phone }, { shouldFocus: true })
         toast.error(t(phone), { id: "auth" })
         return
       }
@@ -84,11 +96,11 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
       if (create)
         setOfferLogin(!problem || problem.code === "registration_failed" || problem.status >= 500)
       if (problem?.field === "phone") {
-        setFieldError("phone", { message: t("badPhone") }, { shouldFocus: true })
+        setFieldError("phone", { message: "badPhone" }, { shouldFocus: true })
         toast.error(t("badPhone"), { id: "auth" })
         return
       }
-      report(problem?.detail ?? t(create ? "uncertain" : "unavailable"))
+      report(create ? "uncertain" : "unavailable", problem)
     }
   }
   async function loginExisting() {
@@ -97,7 +109,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     try {
       const values = getValues()
       if (!values.password) {
-        setFieldError("password", { message: t("required") }, { shouldFocus: true })
+        setFieldError("password", { message: "required" }, { shouldFocus: true })
         return
       }
       await submit(values, false)
@@ -108,18 +120,19 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   const submitForm = handleSubmit(
     (values) => submit(values, registering),
     (invalid) => {
-      setError("")
-      toast.error(t("checkFields"), { description: Object.values(invalid)[0]?.message, id: "auth" })
+      setError(undefined)
+      const first = Object.values(invalid)[0]?.message
+      toast.error(t("checkFields"), { description: first && t(first), id: "auth" })
     },
   )
   async function signInWithKey() {
-    setError("")
+    setError(undefined)
     setAction("passkey")
     try {
       await authenticate()
       await enter(false)
     } catch (reason) {
-      report(reason instanceof ApiProblem && reason.detail ? reason.detail : t("keyError"))
+      report("keyError", reason)
     } finally {
       setAction("idle")
     }
@@ -174,12 +187,14 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
                   aria-describedby={`${field}-error`}
                   {...register(field, {
                     setValueAs: trim,
-                    required: t("required"),
-                    pattern: { value: /^[^\p{C}]+$/u, message: t("required") },
-                    maxLength: { value: 64, message: t("required") },
+                    required: "required",
+                    pattern: { value: /^[^\p{C}]+$/u, message: "required" },
+                    maxLength: { value: 64, message: "required" },
                   })}
                 />
-                <FieldError id={`${field}-error`}>{errors[field]?.message}</FieldError>
+                <FieldError id={`${field}-error`}>
+                  {errors[field]?.message && t(errors[field].message)}
+                </FieldError>
               </Field>
             ))}
           </div>
@@ -189,7 +204,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
           <Input
             {...register("phone", {
               setValueAs: phoneValue,
-              required: t("badPhone"),
+              required: "badPhone",
             })}
             onFocus={(event) => formatPhone(event.currentTarget)}
             onInput={(event) => formatPhone(event.currentTarget, event.nativeEvent)}
@@ -204,7 +219,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             aria-describedby={errors.phone ? "phone-error" : "phone-hint"}
           />
           {!errors.phone && <FieldDescription id="phone-hint">{t("phoneHint")}</FieldDescription>}
-          <FieldError id="phone-error">{errors.phone?.message}</FieldError>
+          <FieldError id="phone-error">{errors.phone?.message && t(errors.phone.message)}</FieldError>
         </Field>
         <Field>
           <Label htmlFor="password">{t("password")}</Label>
@@ -215,12 +230,14 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             aria-invalid={!!errors.password}
             aria-describedby="password-error"
             {...register("password", {
-              required: t(registering ? "passwordHint" : "required"),
-              minLength: { value: registering ? 12 : 1, message: t("passwordHint") },
-              maxLength: { value: 128, message: t("passwordHint") },
+              required: registering ? "passwordHint" : "required",
+              minLength: { value: registering ? 12 : 1, message: "passwordHint" },
+              maxLength: { value: 128, message: "passwordHint" },
             })}
           />
-          <FieldError id="password-error">{errors.password?.message}</FieldError>
+          <FieldError id="password-error">
+            {errors.password?.message && t(errors.password.message)}
+          </FieldError>
         </Field>
         {registering ? (
           <Field>
@@ -253,11 +270,13 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
                 className="size-5 shrink-0 accent-primary"
                 aria-invalid={!!errors.consent}
                 aria-describedby="consent-error"
-                {...register("consent", { required: t("requireConsent") })}
+                {...register("consent", { required: "requireConsent" })}
               />
               {t("consent")}
             </label>
-            <FieldError id="consent-error">{errors.consent?.message}</FieldError>
+            <FieldError id="consent-error">
+              {errors.consent?.message && t(errors.consent.message)}
+            </FieldError>
           </Field>
         ) : (
           <details className="-my-1 text-sm">
@@ -267,7 +286,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             <p className="pb-3 leading-relaxed text-muted-foreground">{t("recovery")}</p>
           </details>
         )}
-        <FieldError>{error}</FieldError>
+        <FieldError>{error && ((error.locale === locale && error.detail) || t(error.key))}</FieldError>
         {offerLogin && !destination && (
           <Button type="button" className="w-full" disabled={busy} onClick={loginExisting}>
             {t(action === "login" ? "working" : "loginNow")}

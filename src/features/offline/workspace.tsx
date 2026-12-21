@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useEffectEvent, useMemo } from "react"
 import Link from "next/link"
 import { useLocale } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
@@ -33,6 +33,9 @@ export function OfflineSync() {
   const actor = useActor()
   const t = useText()
   const cache = useQueryClient()
+  const notify = useEffectEvent((key: "dropped" | "failed" | "queueLocked" | "notSaved") =>
+    toast.error(t(key)),
+  )
   useEffect(() => {
     let active = true
     let prepared = false
@@ -86,7 +89,7 @@ export function OfflineSync() {
 
     const unwatch = "BroadcastChannel" in window ? watchVault(reset) : undefined
     const report = (error: unknown) =>
-      toast.error(t(error instanceof Error && error.message === "dropped" ? "dropped" : "failed"))
+      notify(error instanceof Error && error.message === "dropped" ? "dropped" : "failed")
     const sync = () => void refresh(actor).catch(report)
     let checking = false
     const verify = () => {
@@ -129,7 +132,7 @@ export function OfflineSync() {
     })
     const send = (event: Event) => {
       if (!unlocked()) {
-        toast.error(t("queueLocked"))
+        notify("queueLocked")
         return
       }
       event.preventDefault()
@@ -139,7 +142,7 @@ export function OfflineSync() {
         () => {
           if (active && navigator.onLine) sync()
         },
-        () => toast.error(t("notSaved")),
+        () => notify("notSaved"),
       )
     }
     const chat = (event: Event) => {
@@ -163,7 +166,7 @@ export function OfflineSync() {
       unwatch?.()
       lock()
     }
-  }, [actor, cache, t])
+  }, [actor, cache])
   const { count, status } = useOffline()
   if (!count) return null
   return (

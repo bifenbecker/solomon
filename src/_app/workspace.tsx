@@ -1,5 +1,5 @@
 "use client"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
 import { readSession, writeSession, SessionContext, type Actor } from "@/shared/session"
@@ -10,7 +10,14 @@ import { PushSync } from "@/features/push"
 import { invalidate } from "@/features/offline/storage"
 import { offlineSection } from "@/features/offline/section"
 
-export function Workspace({ actor, children }: { actor: Actor; children: ReactNode }) {
+export function Workspace({
+  actor: { id, deviceId, lawyer, name },
+  children,
+}: {
+  actor: Actor
+  children: ReactNode
+}) {
+  const actor = useMemo(() => ({ id, deviceId, lawyer, name }), [id, deviceId, lawyer, name])
   const cache = useQueryClient()
   const t = useTranslations("common")
   const [disconnected, setDisconnected] = useState(false)
@@ -68,6 +75,8 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
         action: { label: t("keyAction"), onClick: () => location.assign("/settings") },
       })
     }
+  }, [t])
+  useEffect(() => {
     let active = true
     let reconnect = false
     const source = new EventSource("/api/events")
@@ -138,7 +147,7 @@ export function Workspace({ actor, children }: { actor: Actor; children: ReactNo
       source.close()
       window.removeEventListener("solomon:expired", expire)
     }
-  }, [cache, actor.deviceId, t])
+  }, [cache, actor.deviceId])
   return (
     <SessionContext value={actor}>
       <Shell>

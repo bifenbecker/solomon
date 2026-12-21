@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocale } from "next-intl"
+import { browserLocale } from "@/shared/locale"
 import {
   CalendarDays,
   Fingerprint,
@@ -305,7 +306,9 @@ export function OfflinePage() {
           }
           const row = await load()
           if (current !== attempt.current) return
-          if (document.cookie.split("; ").includes("locale=ru")) setLocale("ru")
+          const language = browserLocale()
+          document.documentElement.lang = language
+          setLocale(language)
           if (reachable && !row && (reconnected || location.pathname === "/offline")) {
             const section = currentSection()
             const target = section ? onlineRoutes[section[0]] : "/settings"

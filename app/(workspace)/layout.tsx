@@ -8,7 +8,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
   const actor = await workspaceActor()
   return (
     <Suspense fallback={<CabinetLoader />}>
-      <Providers>
+      <Providers key={`${actor.id}:${actor.deviceId}`}>
         <Workspace actor={actor}>{children}</Workspace>
       </Providers>
     </Suspense>
