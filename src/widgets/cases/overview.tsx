@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { syncCase, useInvalidation, useParties } from "@/features/cases"
 import { api } from "@/shared/api"
-import { Badge, Button, Card } from "@/shared/ui"
+import { Badge, Button, buttonVariants, Card } from "@/shared/ui"
 import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
 
 type History = {
@@ -54,9 +54,9 @@ function Registry({ item }: { item: CaseItem }) {
             <RefreshCw className={sync.isPending ? "motion-safe:animate-spin" : ""} />
             {t(sync.isPending ? "working" : "sync")}
           </Button>
-          <Button variant="ghost" asChild>
-            <Link href="/registry">{t("sources")}</Link>
-          </Button>
+          <Link className={buttonVariants({ variant: "ghost" })} href="/registry">
+            {t("sources")}
+          </Link>
         </div>
         {sync.isError && (
           <p role="alert" className="text-sm text-destructive">
@@ -138,11 +138,13 @@ export function CaseOverview({ item }: { item: CaseItem }) {
       <Card className="space-y-3 sm:p-5 lg:col-start-2 lg:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
         <NextEvent item={item} />
-        <Button variant="outline" asChild>
-          <Link href={`/cases/${item.id}?tab=events`} scroll={false}>
-            {t("allEvents")}
-          </Link>
-        </Button>
+        <Link
+          className={buttonVariants({ variant: "outline" })}
+          href={`/cases/${item.id}?tab=events`}
+          scroll={false}
+        >
+          {t("allEvents")}
+        </Link>
       </Card>
       <div className="grid min-w-0 gap-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <Card className="space-y-4 sm:p-5">

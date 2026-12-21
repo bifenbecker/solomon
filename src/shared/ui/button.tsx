@@ -1,7 +1,6 @@
-import type { ComponentProps } from "react"
+import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
-import { Slot } from "radix-ui"
-import { cn } from "../lib/utils"
+import { cn, type StyledProps } from "../lib/utils"
 
 export const buttonVariants = cva(
   "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-lg text-center text-sm font-semibold leading-5 transition-colors disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:outline-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -28,12 +27,11 @@ export const buttonVariants = cva(
   },
 )
 
-type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean }
+type ButtonProps = StyledProps<ButtonPrimitive.Props> & VariantProps<typeof buttonVariants>
 
-export function Button({ className, variant, size, asChild, ...props }: ButtonProps) {
-  const Component = asChild ? Slot.Root : "button"
+export function Button({ className, variant, size, ...props }: ButtonProps) {
   return (
-    <Component
+    <ButtonPrimitive
       data-slot="button"
       className={cn(buttonVariants({ variant, size }), className)}
       {...props}

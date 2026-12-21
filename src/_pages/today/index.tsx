@@ -16,7 +16,7 @@ import {
 } from "lucide-react"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card, Input } from "@/shared/ui"
+import { Badge, Button, buttonVariants, Card, Input } from "@/shared/ui"
 import type { today } from "@/server/today"
 
 type Summary = Awaited<ReturnType<typeof today>>
@@ -92,12 +92,13 @@ export function Today({ initial }: { initial: Summary }) {
           <p className="mt-4 text-muted-foreground">{t(deadlines ? "noDeadlines" : "noEvents")}</p>
         )}
         {!deadlines && (
-          <Button asChild variant="outline" className="mt-5 w-full">
-            <Link href="/calendar">
-              {t("calendar")}
-              <ArrowRight />
-            </Link>
-          </Button>
+          <Link
+            href="/calendar"
+            className={buttonVariants({ variant: "outline", className: "mt-5 w-full" })}
+          >
+            {t("calendar")}
+            <ArrowRight />
+          </Link>
         )}
       </Card>
     )
@@ -147,12 +148,10 @@ export function Today({ initial }: { initial: Summary }) {
             <Search />
           </Button>
         </form>
-        <Button asChild className="max-sm:grow">
-          <Link href="/cases/new">
-            <Plus />
-            {t("add")}
-          </Link>
-        </Button>
+        <Link href="/cases/new" className={buttonVariants({ className: "max-sm:grow" })}>
+          <Plus />
+          {t("add")}
+        </Link>
       </div>
       {isError && (
         <p role="alert">
@@ -212,12 +211,10 @@ export function Today({ initial }: { initial: Summary }) {
           <Card className="sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl">{t("updates")}</h2>
-              <Button variant="link" asChild>
-                <Link href="/cases">
-                  {t("all")}
-                  <ArrowRight />
-                </Link>
-              </Button>
+              <Link className={buttonVariants({ variant: "link" })} href="/cases">
+                {t("all")}
+                <ArrowRight />
+              </Link>
             </div>
             {data.updates.length ? (
               <ul className="divide-y">

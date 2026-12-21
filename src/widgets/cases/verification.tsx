@@ -69,11 +69,9 @@ export function VerifyRequest(props: Props) {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Fingerprint />
-          {t("review")}
-        </Button>
+      <DialogTrigger render={<Button size="sm" />}>
+        <Fingerprint />
+        {t("review")}
       </DialogTrigger>
       {open && <Verification {...props} close={() => setOpen(false)} />}
     </Dialog>
@@ -255,9 +253,7 @@ function Verification({
                 {t(approve ? "action.approve" : "verification.match")}
               </Button>
             ) : (
-              <DialogClose asChild>
-                <Button variant="outline">{t("verification.close")}</Button>
-              </DialogClose>
+              <DialogClose render={<Button variant="outline" />}>{t("verification.close")}</DialogClose>
             )}
           </DialogFooter>
         </>

@@ -24,9 +24,7 @@ import {
   FieldError,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
   ListSkeleton,
@@ -195,18 +193,16 @@ export function GrantForm() {
       )}
       <Field>
         <Label htmlFor="mcp-ttl">{t("duration")}</Label>
-        <Select value={minutes} onValueChange={setMinutes} disabled={busy}>
+        <SelectField
+          items={["15", "30", "60"].map((value) => ({ value, label: t("minutes", { value }) }))}
+          value={minutes}
+          onValueChange={setMinutes}
+          disabled={busy}
+        >
           <SelectTrigger id="mcp-ttl">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
-            {["15", "30", "60"].map((value) => (
-              <SelectItem key={value} value={value}>
-                {t("minutes", { value })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </SelectField>
       </Field>
       <form className="space-y-4" onSubmit={grant}>
         {keys.isError ? (
@@ -259,9 +255,7 @@ export function GrantForm() {
             />
           </Field>
           <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="outline">{t("close")}</Button>
-            </DialogClose>
+            <DialogClose render={<Button variant="outline" />}>{t("close")}</DialogClose>
             <Button
               onClick={async () => {
                 try {

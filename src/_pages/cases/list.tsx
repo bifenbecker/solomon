@@ -10,12 +10,11 @@ import { useActor } from "@/shared/session"
 import { api } from "@/shared/api"
 import {
   Button,
+  buttonVariants,
   Card,
   Input,
   ListSkeleton,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -121,18 +120,19 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-heading text-3xl font-semibold text-primary">{t("title")}</h1>
         <div className="flex gap-2">
-          <Button aria-label={t("code")} title={t("code")} variant="outline" size="icon" asChild>
-            <a href="/invite">
-              <MailPlus />
-            </a>
-          </Button>
+          <a
+            aria-label={t("code")}
+            title={t("code")}
+            className={buttonVariants({ variant: "outline", size: "icon" })}
+            href="/invite"
+          >
+            <MailPlus />
+          </a>
           {actor.lawyer && (
-            <Button asChild className="max-sm:px-3">
-              <Link href="/cases/new">
-                <Plus />
-                {t("add")}
-              </Link>
-            </Button>
+            <Link href="/cases/new" className={buttonVariants({ className: "max-sm:px-3" })}>
+              <Plus />
+              {t("add")}
+            </Link>
           )}
         </div>
       </div>
@@ -164,7 +164,14 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
             )}
           </div>
           <CaseFilters value={filters} onChange={(filters) => update({ filters })} />
-          <Select value={sort} onValueChange={(sort) => update({ sort })}>
+          <SelectField
+            items={["next", "updated", "number"].map((value) => ({
+              value,
+              label: t(`sortBy.${value}`),
+            }))}
+            value={sort}
+            onValueChange={(sort) => update({ sort })}
+          >
             <SelectTrigger
               aria-label={t("sort")}
               className="w-auto min-w-0 flex-1 text-sm font-medium text-primary sm:max-w-52"
@@ -172,14 +179,7 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
               <ArrowDownUp className="size-4 shrink-0" />
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              {["next", "updated", "number"].map((key) => (
-                <SelectItem key={key} value={key}>
-                  {t(`sortBy.${key}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          </SelectField>
         </div>
         {local && term.length >= 3 && !filters.court && scope !== "trash" && (
           <CourtSuggestions
@@ -252,15 +252,17 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
                 ? t(actor.lawyer ? "emptyHelp" : "clientEmpty")
                 : t(`emptyHelpScope.${scope}`)}
           </p>
-          {!filtered && scope === "active" && (
-            <Button variant="outline" asChild>
-              {actor.lawyer ? (
-                <Link href="/cases/new">{t("add")}</Link>
-              ) : (
-                <a href="/invite">{t("code")}</a>
-              )}
-            </Button>
-          )}
+          {!filtered &&
+            scope === "active" &&
+            (actor.lawyer ? (
+              <Link className={buttonVariants({ variant: "outline" })} href="/cases/new">
+                {t("add")}
+              </Link>
+            ) : (
+              <a className={buttonVariants({ variant: "outline" })} href="/invite">
+                {t("code")}
+              </a>
+            ))}
         </Card>
       ) : (
         <CaseRows

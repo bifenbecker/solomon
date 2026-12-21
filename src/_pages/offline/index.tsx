@@ -12,7 +12,7 @@ import {
   MessagesSquare,
   WifiOff,
 } from "lucide-react"
-import { Brand, Button, Card, Field, FieldError, Label, Textarea } from "@/shared/ui"
+import { Brand, Button, buttonVariants, Card, Field, FieldError, Label, Textarea } from "@/shared/ui"
 import { offlineSection } from "@/features/offline/section"
 import {
   connected,
@@ -385,19 +385,18 @@ export function OfflinePage() {
     if (active()) setReader({ ...reader, data: next })
   }
   const reconnect = (
-    <Button variant="outline" asChild>
-      <a
-        href="/settings#offline"
-        onClick={(event) => {
-          if (location.pathname === "/settings") {
-            event.preventDefault()
-            location.reload()
-          }
-        }}
-      >
-        {t("reconnect")}
-      </a>
-    </Button>
+    <a
+      className={buttonVariants({ variant: "outline" })}
+      href="/settings#offline"
+      onClick={(event) => {
+        if (location.pathname === "/settings") {
+          event.preventDefault()
+          location.reload()
+        }
+      }}
+    >
+      {t("reconnect")}
+    </a>
   )
   return (
     <main

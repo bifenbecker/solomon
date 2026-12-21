@@ -11,11 +11,10 @@ import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import {
   Button,
+  buttonVariants,
   Card,
   ListSkeleton,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -35,17 +34,16 @@ type Props = {
 export function ChatBack({ caseId }: { caseId?: string }) {
   const t = useTranslations("materials")
   return (
-    <Button asChild size="icon" variant="ghost" className="rounded-full md:hidden">
-      <Link
-        data-chat-back
-        href={caseId ? `/cases/${caseId}` : "/chats"}
-        aria-label={t(caseId ? "backToCase" : "backToChats")}
-        replace
-        prefetch={false}
-      >
-        <ArrowLeft className="size-5" aria-hidden="true" />
-      </Link>
-    </Button>
+    <Link
+      className={cn(buttonVariants({ size: "icon", variant: "ghost" }), "rounded-full md:hidden")}
+      data-chat-back
+      href={caseId ? `/cases/${caseId}` : "/chats"}
+      aria-label={t(caseId ? "backToCase" : "backToChats")}
+      replace
+      prefetch={false}
+    >
+      <ArrowLeft className="size-5" aria-hidden="true" />
+    </Link>
   )
 }
 
@@ -220,7 +218,17 @@ function Panel({ caseId, mode, initialClientId, caseNumber, embedded }: Props) {
             )}
           </div>
           {!client && mode !== "notes" && (clients.length > 0 || unavailable) && (
-            <Select
+            <SelectField
+              items={[
+                { value: "internal", label: t("internal") },
+                ...(unavailable
+                  ? [{ value: `client:${dialog}`, label: t("unavailable"), disabled: true }]
+                  : []),
+                ...clients.map((entry) => ({
+                  value: `client:${entry.id}`,
+                  label: entry.active ? entry.name : `${entry.name} · ${t("archived")}`,
+                })),
+              ]}
               value={dialog ? `client:${dialog}` : "internal"}
               onValueChange={(value) => {
                 setFilter(undefined)
@@ -240,21 +248,7 @@ function Panel({ caseId, mode, initialClientId, caseNumber, embedded }: Props) {
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="internal">{t("internal")}</SelectItem>
-                {unavailable && (
-                  <SelectItem value={`client:${dialog}`} disabled>
-                    {t("unavailable")}
-                  </SelectItem>
-                )}
-                {clients.map((entry) => (
-                  <SelectItem key={entry.id} value={`client:${entry.id}`}>
-                    {entry.name}
-                    {!entry.active && ` · ${t("archived")}`}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            </SelectField>
           )}
         </div>
         {chat && !unavailable && (

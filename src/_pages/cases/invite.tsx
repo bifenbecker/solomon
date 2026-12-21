@@ -13,6 +13,7 @@ import { readSession, writeSession, type SessionState } from "@/shared/session"
 import {
   Brand,
   Button,
+  buttonVariants,
   Card,
   Field,
   FieldDescription,
@@ -168,17 +169,17 @@ export function InvitePage() {
                   </Button>
                 </>
               ) : me.data.status === "device_required" ? (
-                <Button asChild>
-                  <a href="/devices">{t("trustDevice")}</a>
-                </Button>
+                <a className={buttonVariants()} href="/devices">
+                  {t("trustDevice")}
+                </a>
               ) : (
                 <>
-                  <Button asChild>
-                    <Link href="/register?invite=1">{t("register")}</Link>
-                  </Button>
-                  <Button asChild variant="outline">
-                    <Link href="/login?invite=1">{t("login")}</Link>
-                  </Button>
+                  <Link className={buttonVariants()} href="/register?invite=1">
+                    {t("register")}
+                  </Link>
+                  <Link className={buttonVariants({ variant: "outline" })} href="/login?invite=1">
+                    {t("login")}
+                  </Link>
                 </>
               )}
               <Button variant="ghost" disabled={accept.isPending} onClick={reset}>
@@ -256,7 +257,7 @@ export function InvitePage() {
               <FieldError id="invite-error">{fieldError}</FieldError>
             </Field>
             {!scanning && (
-              <Button>
+              <Button type="submit">
                 {t("checkInvite")}
                 <ArrowRight />
               </Button>

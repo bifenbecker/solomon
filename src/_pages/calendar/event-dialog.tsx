@@ -32,9 +32,7 @@ import {
   FieldError,
   Input,
   Label,
-  Select,
-  SelectContent,
-  SelectItem,
+  SelectField,
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui"
@@ -76,7 +74,7 @@ function useEventCases(id: string, picking: boolean) {
       .filter((item) => canSchedule(item) && !(unavailable && item.id === id)) ?? []
   // A case linked from its card may be outside the first page, but never pin it to search results.
   if (!search && checked && !options.some((item) => item.id === id)) options.unshift(checked)
-  const value = options.some((item) => item.id === id) ? id : ""
+  const value = options.some((item) => item.id === id) ? id : null
   const ready = !!checked && !checking && (!picking || (cases.isSuccess && !!value))
   return {
     search,
@@ -117,7 +115,11 @@ function CasePicker({
           {t("retry")}
         </Button>
       ) : (
-        <Select
+        <SelectField
+          items={options.map((item) => ({
+            value: item.id,
+            label: [item.number, item.court?.trim()].filter(Boolean).join(" · "),
+          }))}
           value={value}
           disabled={!options.length || cases.isPending}
           onValueChange={(value) => {
@@ -128,14 +130,7 @@ function CasePicker({
           <SelectTrigger aria-label={t("chooseCase")}>
             <SelectValue placeholder={t("chooseCase")} />
           </SelectTrigger>
-          <SelectContent>
-            {options.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {[item.number, item.court?.trim()].filter(Boolean).join(" · ")}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        </SelectField>
       )}
       {cases.isSuccess && !cases.hasNextPage && !options.length && !checking && !unavailable && (
         <output className="text-sm text-muted-foreground">{t("noCases")}</output>
@@ -159,11 +154,11 @@ type Props = {
   event?: CalendarEvent
   title?: string
   caseId?: string
-  restoreFocus: (changed: boolean) => void
+  finalFocus: (changed: boolean) => HTMLElement | null
   onClose: (date?: Date) => void
 }
 
-export function EventDialog({ date, event, title, caseId, restoreFocus, onClose }: Props) {
+export function EventDialog({ date, event, title, caseId, finalFocus, onClose }: Props) {
   const actor = useActor()
   const t = useTranslations("calendar")
   const shell = useTranslations("shell")
@@ -283,13 +278,7 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
         if (!busy && !open) onClose()
       }}
     >
-      <DialogContent
-        showCloseButton={!locked}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault()
-          restoreFocus(changed.current)
-        }}
-      >
+      <DialogContent showCloseButton={!locked} finalFocus={() => finalFocus(changed.current)}>
         <DialogHeader>
           <DialogTitle>{t(locked ? "personal" : event ? "edit" : "add")}</DialogTitle>
           <DialogDescription>
@@ -304,22 +293,19 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
           <form id="calendar-event" className="space-y-4" onSubmit={submit}>
             <Field>
               <Label htmlFor="kind">{t("kind")}</Label>
-              <Select
+              <SelectField
+                items={(["personal", "hearing", "deadline"] as const).map((value) => ({
+                  value,
+                  label: t(value),
+                }))}
                 value={kind}
                 disabled={!!event}
-                onValueChange={(value) => setKind(value as CalendarEvent["kind"])}
+                onValueChange={setKind}
               >
                 <SelectTrigger id="kind">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  {(["personal", "hearing", "deadline"] as const).map((item) => (
-                    <SelectItem key={item} value={item}>
-                      {t(item)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              </SelectField>
             </Field>
             {kind === "personal" ? (
               <Field>
@@ -402,21 +388,18 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
             {times.length > 1 && (
               <Field>
                 <Label htmlFor="offset">{t("repeatedTime")}</Label>
-                <Select
+                <SelectField
+                  items={times.map((time) => ({
+                    value: String(time.getTimezoneOffset()),
+                    label: `UTC${format(time, "xxx")}`,
+                  }))}
                   value={String(chosen.getTimezoneOffset())}
                   onValueChange={(value) => setOffset(Number(value))}
                 >
                   <SelectTrigger id="offset">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
-                    {times.map((time) => (
-                      <SelectItem key={time.getTime()} value={String(time.getTimezoneOffset())}>
-                        UTC{format(time, "xxx")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                </SelectField>
               </Field>
             )}
             <fieldset>
@@ -452,16 +435,12 @@ export function EventDialog({ date, event, title, caseId, restoreFocus, onClose 
           )}
           {event && (
             <AlertDialog>
-              <AlertDialogTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="text-destructive sm:mr-auto"
-                  disabled={busy || !writable}
-                >
-                  <Trash2 aria-hidden="true" />
-                  {t("delete")}
-                </Button>
+              <AlertDialogTrigger
+                disabled={busy || !writable}
+                render={<Button variant="ghost" className="text-destructive sm:mr-auto" />}
+              >
+                <Trash2 aria-hidden="true" />
+                {t("delete")}
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>

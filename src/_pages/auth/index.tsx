@@ -7,7 +7,8 @@ import { useTranslations } from "next-intl"
 import { AuthForm } from "@/features/auth/form"
 import { readSession } from "@/shared/session"
 import { Brand } from "@/shared/ui/brand"
-import { Button } from "@/shared/ui/button"
+import { cn } from "@/shared/lib/utils"
+import { buttonVariants } from "@/shared/ui/button"
 import { LanguageSelector } from "@/shared/ui/language-selector"
 import { Card } from "@/shared/ui/surfaces"
 
@@ -44,21 +45,23 @@ export function AuthPage({ registering, invited }: { registering: boolean; invit
           <AuthForm registering={registering} invited={invitation} />
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 border-t pt-3 text-center text-sm text-muted-foreground">
             <span>{t(registering ? "existing" : "new")}</span>
-            <Button variant="link" className="px-0" asChild>
-              <Link href={invitation ? `${target}?invite=1` : target}>
-                {t(registering ? "login" : "register")}
-              </Link>
-            </Button>
+            <Link
+              className={cn(buttonVariants({ variant: "link" }), "px-0")}
+              href={invitation ? `${target}?invite=1` : target}
+            >
+              {t(registering ? "login" : "register")}
+            </Link>
           </div>
         </Card>
         {!invitation && (
           <div className="mt-3 flex justify-center">
-            <Button variant="ghost" className="font-medium text-muted-foreground" asChild>
-              <a href="/invite">
-                <MailOpen aria-hidden="true" />
-                {t("inviteCode")}
-              </a>
-            </Button>
+            <a
+              className={cn(buttonVariants({ variant: "ghost" }), "font-medium text-muted-foreground")}
+              href="/invite"
+            >
+              <MailOpen aria-hidden="true" />
+              {t("inviteCode")}
+            </a>
           </div>
         )}
       </div>
