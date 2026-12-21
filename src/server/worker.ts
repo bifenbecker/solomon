@@ -3,6 +3,7 @@ import { getConfig, getVapidPrivateKey } from "./config.ts"
 import { getPool, query } from "./db.ts"
 import { runImport } from "./registry/index.ts"
 import { runReminders } from "./calendar/index.ts"
+import { listenForPush } from "./calendar/listener.ts"
 import { purgeObjects } from "./materials/storage.ts"
 
 const config = getConfig()
@@ -26,6 +27,7 @@ async function cleanup() {
 const boss = new PgBoss({ connectionString: config.databaseUrl, max: 5, createSchema: false })
 boss.on("error", () => console.error("Queue connection error"))
 await boss.start()
+const push = listenForPush()
 for (const [name, handler, cron, expireInSeconds] of [
   ["reminders", runReminders, "* * * * *", 300],
   ["registry", runImport, "* * * * *", 43200],
@@ -38,6 +40,8 @@ for (const [name, handler, cron, expireInSeconds] of [
     } catch {
       console.error("Job failed", name)
       throw new Error("Job failed")
+    } finally {
+      if (name === "reminders") push.wake()
     }
   })
   await boss.schedule(name, cron)
@@ -45,6 +49,7 @@ for (const [name, handler, cron, expireInSeconds] of [
 }
 console.info("Solomon worker ready")
 async function stop() {
+  await push.stop()
   await boss.stop({ graceful: true, timeout: 15000 })
   await getPool().end()
 }
