@@ -173,8 +173,9 @@ async function requireNewApproval(q: typeof query, userId: string) {
       JOIN members m ON m.case_id=r.case_id AND m.role='lead' JOIN "user" u ON u.id=m.user_id
       ON CONFLICT (case_id,user_id) DO UPDATE SET role=excluded.role,status='pending',updated_at=now()
       RETURNING case_id
-    ) INSERT INTO notifications(user_id,case_id,kind,href,urgent)
-      SELECT m.user_id,r.case_id,'devices','/cases/'||r.case_id,true FROM requested r
+    ) INSERT INTO notifications(user_id,case_id,kind,href,urgent,detail,dedupe)
+      SELECT m.user_id,r.case_id,'devices','/cases/'||r.case_id||'?tab=members',true,
+        'reapproval','request:'||r.case_id||':'||$1 FROM requested r
       JOIN members m ON m.case_id=r.case_id AND m.role='lead'`,
     [userId],
   )
@@ -328,8 +329,8 @@ export async function deviceAction(headers: Headers, userId: string, raw: unknow
       )
       if (!changed.length) throw new HttpError(409, "resetDenied")
       await q(
-        "INSERT INTO notifications(user_id,kind,href,urgent) VALUES ($1,'devices','/devices',true)",
-        [userId],
+        "INSERT INTO notifications(user_id,kind,href,urgent,detail) VALUES ($1,'devices','/devices',true,$2)",
+        [userId, input.action === "reset" ? "resetRequested" : "resetCancelled"],
       )
       await q("SELECT pg_notify('solomon',json_build_object('user',$1::text,'topic','devices')::text)", [
         userId,

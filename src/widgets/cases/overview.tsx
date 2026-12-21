@@ -50,7 +50,7 @@ function Registry({ item }: { item: CaseItem }) {
         </p>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
-            <RefreshCw className={sync.isPending ? "animate-spin" : ""} />
+            <RefreshCw className={sync.isPending ? "motion-safe:animate-spin" : ""} />
             {t(sync.isPending ? "working" : "sync")}
           </Button>
           <Button variant="ghost" asChild>

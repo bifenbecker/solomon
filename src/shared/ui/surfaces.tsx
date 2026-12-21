@@ -45,7 +45,7 @@ export function Skeleton({ className, ...props }: ComponentProps<"div">) {
     <div
       aria-hidden="true"
       data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-primary/10", className)}
+      className={cn("relative overflow-hidden rounded-md bg-[#e1ebef]", className)}
       {...props}
     />
   )

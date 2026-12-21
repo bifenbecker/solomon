@@ -16,11 +16,15 @@ import type { Content, Item } from "./model"
 
 type Row = { item: Item; content: Content | null | undefined }
 type Viewport = RefObject<HTMLElement | null>
-export type Match = { id: string; pattern: RegExp }
+export type Match = { id: string; start: number; end: number }
 
-function usePosition(viewport: Viewport, rows: Row[], active: string | undefined, query?: string) {
+function sameMatch(match: Match, other?: Match) {
+  return match.id === other?.id && match.start === other.start
+}
+
+function usePosition(viewport: Viewport, rows: Row[], active: Match | undefined, query?: string) {
   const anchor = useRef<{ element: HTMLElement; offset: number } | null>(null)
-  const previous = useRef<{ active?: string; query?: string }>({})
+  const previous = useRef<{ active?: Match; query?: string }>({})
   const [away, setAway] = useState(false)
   useLayoutEffect(() => {
     const root = viewport.current
@@ -46,7 +50,7 @@ function usePosition(viewport: Viewport, rows: Row[], active: string | undefined
       const saved = anchor.current
       const mark =
         active &&
-        (active !== previous.current.active || query !== previous.current.query) &&
+        (!sameMatch(active, previous.current.active) || query !== previous.current.query) &&
         root.querySelector("mark")
       previous.current = { active, query }
       if (mark) {
@@ -105,22 +109,26 @@ export function Conversation({
   const t = useTranslations("materials")
   const input = useRef<HTMLInputElement>(null)
   const searching = query !== undefined
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState<Match>()
   const term = query?.trim()
-  const pattern = useMemo(
-    () => (term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu") : undefined),
-    [term],
-  )
-  const matches = useMemo(
-    () =>
-      pattern
-        ? rows
-            .flatMap(({ item, content }) => (content && pattern.test(content.text) ? [item.id] : []))
-            .reverse()
-        : [],
-    [rows, pattern],
-  )
-  const index = selected ? Math.max(matches.indexOf(selected), 0) : 0
+  const matches = useMemo(() => {
+    const results: Match[] = []
+    if (!term) return results
+    const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu")
+    for (const { item, content } of rows) {
+      if (!content?.text) continue
+      for (const match of content.text.matchAll(pattern)) {
+        results.push({ id: item.id, start: match.index, end: match.index + match[0].length })
+      }
+    }
+    return results.reverse()
+  }, [rows, term])
+  const index = selected
+    ? Math.max(
+        matches.findIndex((match) => sameMatch(match, selected)),
+        0,
+      )
+    : 0
   const active = matches[index]
   const { away, latest } = usePosition(viewport, rows, active, query)
 
@@ -201,7 +209,7 @@ export function Conversation({
           className="absolute inset-0 overflow-y-auto overscroll-contain px-2.5 py-3 [overflow-anchor:none] focus-visible:-outline-offset-2 sm:px-5 sm:py-4"
         >
           {!searching && more}
-          {children(active && pattern ? { id: active, pattern } : undefined)}
+          {children(active)}
         </section>
         {away && (
           <Button

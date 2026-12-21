@@ -12,12 +12,12 @@ import { useActor } from "@/shared/session"
 import {
   Button,
   Card,
+  ListSkeleton,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
 } from "@/shared/ui"
 import { Composer } from "./composer"
 import { Feed } from "./feed"
@@ -88,7 +88,7 @@ function Panel({ caseId, mode, initialClientId, caseNumber }: Props) {
         drafts.delete(id)
     }
   }, [channels.data, drafts, client, actor.id])
-  if (channels.isPending) return <Skeleton className="h-64" />
+  if (channels.isPending) return <ListSkeleton variant={mode === "chat" ? "chat" : "documents"} />
   const warning = (
     <div
       role="alert"

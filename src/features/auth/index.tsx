@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldDescription,
   FieldError,
   Input,
   Label,
@@ -44,7 +45,7 @@ export function AuthSettings() {
   const [error, setError] = useState("")
   const hasKeys = !!keys.data?.length
   const labels: Record<Change, string> = {
-    "add-key": t("addKey"),
+    "add-key": t(hasKeys ? "backupKey" : "addKey"),
     "remove-key": t("removeKey"),
     "change-password": t("changePassword"),
   }
@@ -129,7 +130,7 @@ export function AuthSettings() {
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => choose({ action: "add-key" })}>
               <Plus aria-hidden="true" />
-              {t(hasKeys ? "backupKey" : "addKey")}
+              {labels["add-key"]}
             </Button>
             <Button type="button" variant="ghost" onClick={() => choose({ action: "change-password" })}>
               <KeyRound aria-hidden="true" />
@@ -166,7 +167,11 @@ export function AuthSettings() {
                     autoComplete="off"
                     maxLength={64}
                     placeholder={t("keyExample")}
+                    aria-describedby={hasKeys ? "backup-key-help" : undefined}
                   />
+                  {hasKeys && (
+                    <FieldDescription id="backup-key-help">{t("backupKeyHelp")}</FieldDescription>
+                  )}
                 </Field>
               )}
               {!hasKeys && (

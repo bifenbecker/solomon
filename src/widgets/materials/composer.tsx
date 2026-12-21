@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { FileText, LoaderCircle, Paperclip, Send, Upload, X } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
@@ -12,6 +12,15 @@ import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
 import { Button, FieldError, Textarea } from "@/shared/ui"
 import { accessLost, send, type Scope } from "./model"
+
+function watchConnection(change: () => void) {
+  window.addEventListener("online", change)
+  window.addEventListener("offline", change)
+  return () => {
+    window.removeEventListener("online", change)
+    window.removeEventListener("offline", change)
+  }
+}
 
 export function Composer({
   scope,
@@ -30,6 +39,11 @@ export function Composer({
   const client = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const message = useRef<HTMLTextAreaElement>(null)
+  const online = useSyncExternalStore(
+    watchConnection,
+    () => navigator.onLine,
+    () => true,
+  )
   const chat = scope.kind === "chat"
   const key = scope.clientId ?? ""
   const { draft, persist, trackDraft } = useDraft(actor, scope.caseId, scope.clientId)
@@ -47,6 +61,9 @@ export function Composer({
     retry: false,
   })
   const valid = docs ? !!file : !!text.trim() || !!file
+  const needsNetwork = !chat || !!file
+  const blocked = busy || !valid || keys.isError || (!online && needsNetwork)
+  const offlineHint = chat ? t("onlineOnly") : docs ? t("filesOnline") : t("notesOnline")
   const action = docs ? t("upload") : chat ? t("send") : t("save")
   const limit = t("limit", { mb: maxFileBytes / 1024 / 1024 })
   useEffect(() => {
@@ -62,11 +79,7 @@ export function Composer({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!valid || busy || !keys.data || keys.isError) return
-    if (!navigator.onLine && (!chat || file)) {
-      setError(t("onlineOnly"))
-      return
-    }
+    if (blocked || !keys.data || (needsNetwork && !navigator.onLine)) return
     setError("")
     if (chat) message.current?.focus({ preventScroll: true })
     setBusy(true)
@@ -103,6 +116,12 @@ export function Composer({
       data-unsent={busy || !!text || !!file || undefined}
       className={cn("space-y-2 bg-card", chat ? "p-2 sm:px-4 sm:py-3" : "p-3 sm:p-4")}
     >
+      {!online && (
+        <output className="block text-sm text-muted-foreground">
+          {offlineHint}
+          {chat && file && ` ${t("removeOffline")}`}
+        </output>
+      )}
       {file && (
         <div className="flex items-center gap-2 rounded-xl bg-muted py-1 pr-1 pl-3 text-sm">
           <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />
@@ -137,10 +156,11 @@ export function Composer({
               type="file"
               ref={input}
               hidden
+              disabled={busy || !online}
               onChange={(event) => {
                 const selected = event.target.files?.[0]
                 event.target.value = ""
-                if (!selected) return
+                if (!selected || !navigator.onLine) return
                 const tooBig = selected.size > maxFileBytes
                 setError(tooBig ? limit : "")
                 setFile(tooBig ? null : selected)
@@ -152,9 +172,11 @@ export function Composer({
               size={docs ? "default" : "icon"}
               className={chat ? "rounded-full" : undefined}
               aria-label={t("attach")}
-              title={`${t("attach")} · ${limit}`}
-              disabled={busy}
-              onClick={() => input.current?.click()}
+              title={online ? `${t("attach")} · ${limit}` : offlineHint}
+              disabled={busy || !online}
+              onClick={() => {
+                if (navigator.onLine) input.current?.click()
+              }}
             >
               <Paperclip className={chat ? "size-5" : undefined} aria-hidden="true" />
               {docs && t("attach")}
@@ -197,7 +219,7 @@ export function Composer({
           size={chat ? "icon" : "default"}
           aria-label={action}
           title={action}
-          disabled={busy || !valid || !keys.data || keys.isError}
+          disabled={blocked || !keys.data}
         >
           {busy ? (
             <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />

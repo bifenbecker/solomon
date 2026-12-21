@@ -178,7 +178,7 @@ export function Today({ initial }: { initial: Summary }) {
                   minute: "2-digit",
                 })}
               </time>
-              № {data.hearing.number} · {data.hearing.court}
+              № {[data.hearing.number, data.hearing.court?.trim()].filter(Boolean).join(" · ")}
             </Link>
           )}
           {agenda(false)}

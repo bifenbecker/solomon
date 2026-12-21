@@ -14,12 +14,12 @@ import {
   Button,
   Card,
   Input,
+  ListSkeleton,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Skeleton,
 } from "@/shared/ui"
 import { Materials } from "@/widgets/materials"
 
@@ -189,7 +189,7 @@ export function MaterialsPage({ mode, caseId, clientId }: Props) {
           <ChatList key={actor.id} items={choices} selectedId={selectedId} more={more} />
         )}
         {cases.isPending || (!current && caseId && linked.isPending) ? (
-          <Skeleton className="h-64" />
+          <ListSkeleton variant={mode} />
         ) : selected ? (
           <Materials
             mode={mode}

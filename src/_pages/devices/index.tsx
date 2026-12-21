@@ -10,6 +10,7 @@ import { toast } from "sonner"
 import { z } from "@/shared/validation"
 import { confirmDeviceChange } from "@/features/auth"
 import { signOut } from "@/features/auth/logout"
+import { clearOffline } from "@/features/offline/storage"
 import { api, ApiProblem, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
 import {
@@ -68,7 +69,47 @@ function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "si
   )
 }
 
-export function DevicesPage({ initial, name }: { initial: DeviceState; name: string }) {
+type Props = { initial: DeviceState; name: string }
+
+export function DevicesPage(props: Props) {
+  const t = useTranslations("devices")
+  const cache = useQueryClient()
+  const [expired, setExpired] = useState(false)
+  const deviceId = props.initial.current
+
+  useEffect(() => {
+    const expire = () => setExpired(true)
+    window.addEventListener("solomon:expired", expire)
+    return () => window.removeEventListener("solomon:expired", expire)
+  }, [])
+
+  useEffect(() => {
+    if (!expired) return
+    let active = true
+    function login() {
+      if (!active) return
+      if (navigator.onLine) location.replace("/login")
+      else window.addEventListener("online", login, { once: true })
+    }
+    cache.clear()
+    if (deviceId) void clearOffline(deviceId).then(login, login)
+    else login()
+    return () => {
+      active = false
+      window.removeEventListener("online", login)
+    }
+  }, [cache, deviceId, expired])
+
+  if (expired)
+    return (
+      <main className="mx-auto max-w-xl px-4 py-6 sm:py-12">
+        <output>{t("sessionExpired")}</output>
+      </main>
+    )
+  return <DeviceFlow {...props} />
+}
+
+function DeviceFlow({ initial, name }: Props) {
   const t = useTranslations("devices")
   const common = useTranslations("common")
   const locale = useLocale()
@@ -77,14 +118,33 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
     data: state,
     refetch,
     isError,
+    isPaused,
   } = useQuery({
     queryKey: ["devices", initial.userId],
-    queryFn: () => api<DeviceState>("/api/devices"),
+    queryFn: async ({ signal }) => {
+      const next = await api<DeviceState>("/api/devices", { signal })
+      if (next.userId !== initial.userId) {
+        window.dispatchEvent(new CustomEvent("solomon:expired"))
+        throw new Error("session_changed")
+      }
+      return next
+    },
     initialData: initial,
     staleTime: 0,
     refetchOnMount: false,
-    refetchOnWindowFocus: true,
+    // /api/events requires a trusted device, but this page also handles enrollment.
+    refetchInterval: 5000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   })
+  useEffect(() => {
+    // Query v5 tracks visibility changes, not focus between two visible windows.
+    function refresh() {
+      if (!document.hidden && navigator.onLine) void refetch({ cancelRefetch: false })
+    }
+    window.addEventListener("focus", refresh)
+    return () => window.removeEventListener("focus", refresh)
+  }, [refetch])
   const [step, setStep] = useState<Step>("start")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -269,7 +329,9 @@ export function DevicesPage({ initial, name }: { initial: DeviceState; name: str
         <h1 className="font-heading text-3xl font-semibold text-primary">{t(title)}</h1>
         <p className="text-muted-foreground">{t(help)}</p>
       </div>
-      {isError && <FieldError>{t("failed")}</FieldError>}
+      {(isPaused || isError) && (
+        <output className="text-sm text-warning">{common(isPaused ? "offline" : "reconnecting")}</output>
+      )}
       {state.resetAt && (
         <Card className="space-y-3 border-warning">
           <p role="alert" className="text-warning">

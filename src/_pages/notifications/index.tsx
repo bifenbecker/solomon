@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   Clock3,
+  FileText,
   FolderSync,
   LockKeyhole,
   MessageCircle,
@@ -22,7 +23,7 @@ import { toast } from "sonner"
 import { PushSettings } from "@/features/push"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card, Skeleton } from "@/shared/ui"
+import { Badge, Button, Card, ListSkeleton } from "@/shared/ui"
 
 const icons = {
   invite: UserPlus,
@@ -30,6 +31,7 @@ const icons = {
   revoked: UserX,
   registry: FolderSync,
   message: MessageCircle,
+  document: FileText,
   device: MonitorSmartphone,
   mcp: LockKeyhole,
   reminder: Clock3,
@@ -38,6 +40,13 @@ const icons = {
   rejected: UserX,
   transfer: UserCheck,
   devices: MonitorSmartphone,
+  deviceAdded: MonitorSmartphone,
+  deviceRemoved: MonitorSmartphone,
+  resetRequested: LockKeyhole,
+  resetCancelled: LockKeyhole,
+  reapproval: UserPlus,
+  requestClosed: CheckCheck,
+  registryClosed: CheckCheck,
   registry_update: FolderSync,
   registry_ambiguous: FolderSync,
   registry_unmatched: FolderSync,
@@ -45,6 +54,7 @@ const icons = {
 type Notice = {
   id: string
   kind: string
+  detail: string | null
   href: string
   urgent: boolean
   createdAt: string
@@ -83,8 +93,18 @@ export function NotificationsPage() {
         body: JSON.stringify(id ? { id } : { all: true }),
         keepalive: true,
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["notifications"] }),
-    onError: () => toast.error(t("markError")),
+    onSuccess: (_data, id) => {
+      if (id) toast.dismiss(`mark-read:${id}`)
+      return client.invalidateQueries({ queryKey: ["notifications"] })
+    },
+    onError: (_error, id) => {
+      if (id)
+        toast.error(t("markError"), {
+          id: `mark-read:${id}`,
+          action: { label: t("retry"), onClick: () => mark.mutate(id) },
+        })
+      else toast.error(t("markError"))
+    },
   })
   function markRead(button: HTMLButtonElement, id: string | null) {
     if (document.activeElement === button) {
@@ -141,7 +161,7 @@ export function NotificationsPage() {
             ))}
           </div>
           {inbox.isPending ? (
-            <Skeleton className="m-4 h-32" />
+            <ListSkeleton variant="notifications" />
           ) : inbox.isError && !inbox.isFetchNextPageError ? (
             <div role="alert" className="space-y-3 p-4">
               <p>{t("loadError")}</p>
@@ -157,9 +177,11 @@ export function NotificationsPage() {
           ) : (
             <ul ref={list} className="divide-y">
               {items.map((item) => {
-                const kind = Object.hasOwn(icons, item.kind)
-                  ? (item.kind as keyof typeof icons)
-                  : "other"
+                const label =
+                  item.kind === "message" && item.href.startsWith("/documents?")
+                    ? "document"
+                    : (item.detail ?? item.kind)
+                const kind = Object.hasOwn(icons, label) ? (label as keyof typeof icons) : "other"
                 const Icon = icons[kind]
                 const title =
                   item.eventKind && item.startsAt

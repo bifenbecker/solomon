@@ -21,8 +21,13 @@ type Delivery = {
 }
 
 async function deliver(row: Delivery) {
+  const discard = () =>
+    query("DELETE FROM push_subscriptions WHERE id=$1 AND endpoint=$2", [
+      row.subscription_id,
+      row.endpoint,
+    ])
   if (!endpointSchema.safeParse(row.endpoint).success) {
-    await query("DELETE FROM push_subscriptions WHERE id=$1", [row.subscription_id])
+    await discard()
     return
   }
   const payload = JSON.stringify({
@@ -56,7 +61,7 @@ async function deliver(row: Delivery) {
       "statusCode" in error &&
       (error.statusCode === 410 || error.statusCode === 404)
     ) {
-      await query("DELETE FROM push_subscriptions WHERE id=$1", [row.subscription_id])
+      await discard()
     }
     return
   }
@@ -117,6 +122,8 @@ function claimBatch() {
        FROM push_delivery p
        JOIN visible_notifications n ON n.id=p.notification_id
        JOIN push_subscriptions s ON s.id=p.subscription_id AND s.user_id=n.user_id
+       JOIN "session" login ON login.id=s.session_id AND login."userId"=s.user_id
+         AND login.device_id=s.device_id AND login."expiresAt">now()
        JOIN devices d ON d.id=s.device_id AND d.user_id=s.user_id
        CROSS JOIN (SELECT extract(hour FROM now() AT TIME ZONE 'Europe/Kyiv') AS hr) local_time
        WHERE d.approved_at IS NOT NULL AND d.revoked_at IS NULL AND p.available_at<=now()

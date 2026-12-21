@@ -16,7 +16,7 @@ import { toast } from "sonner"
 import { api, post } from "@/shared/api"
 import { cn } from "@/shared/lib/utils"
 import { useActor } from "@/shared/session"
-import { Button, Skeleton } from "@/shared/ui"
+import { Button, ListSkeleton, Skeleton } from "@/shared/ui"
 import { Conversation, type Match } from "./conversation"
 import {
   accessLost,
@@ -146,14 +146,13 @@ function useChat(items: Item[], opened: Map<string, Opened>, scope: Scope, userI
   return viewport
 }
 
-function highlight(text: string, pattern?: RegExp) {
-  const match = pattern?.exec(text)
+function highlight(text: string, match?: Match) {
   if (!match) return text
   return (
     <>
-      {text.slice(0, match.index)}
-      <mark className="rounded-sm bg-amber-200 text-primary">{match[0]}</mark>
-      {text.slice(match.index + match[0].length)}
+      {text.slice(0, match.start)}
+      <mark className="rounded-sm bg-amber-200 text-primary">{text.slice(match.start, match.end)}</mark>
+      {text.slice(match.end)}
     </>
   )
 }
@@ -164,7 +163,7 @@ const Entry = memo(function Entry({
   own,
   time,
   grouped,
-  pattern,
+  match,
   retry,
 }: {
   item: Item
@@ -172,7 +171,7 @@ const Entry = memo(function Entry({
   own: boolean
   time?: string
   grouped: boolean
-  pattern?: RegExp
+  match?: Match
   retry: (id: string) => void
 }) {
   const t = useTranslations("materials")
@@ -204,7 +203,7 @@ const Entry = memo(function Entry({
         chat && (own ? "ml-auto rounded-br-sm bg-accent/20" : "rounded-bl-sm bg-card"),
         chat && (grouped ? "mt-1" : "mt-3"),
         grouped && (own ? "rounded-tr-sm" : "rounded-tl-sm"),
-        pattern && "ring-2 ring-ring ring-offset-2 ring-offset-muted",
+        match && "ring-2 ring-ring ring-offset-2 ring-offset-muted",
       )}
     >
       <header
@@ -236,7 +235,7 @@ const Entry = memo(function Entry({
         </p>
       ) : (
         <>
-          {content.text && <p className="whitespace-pre-wrap">{highlight(content.text, pattern)}</p>}
+          {content.text && <p className="whitespace-pre-wrap">{highlight(content.text, match)}</p>}
           {attachment && (
             <Button
               variant="outline"
@@ -372,7 +371,7 @@ export function Feed({
     </Button>
   )
   function entries(match?: Match) {
-    if (stream.isPending) return <Skeleton className="h-24" />
+    if (stream.isPending) return <ListSkeleton variant={chat ? "chat" : "documents"} />
     if (!items.length)
       return (
         <div className="flex min-h-full flex-col items-center justify-center gap-2 px-3 py-4 text-center">
@@ -413,7 +412,7 @@ export function Feed({
             own={actor.id === item.authorId}
             time={time}
             grouped={grouped}
-            pattern={match?.id === item.id ? match.pattern : undefined}
+            match={match?.id === item.id ? match : undefined}
             retry={retry}
           />
         </Fragment>

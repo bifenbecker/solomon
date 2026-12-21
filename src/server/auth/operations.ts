@@ -106,7 +106,7 @@ export async function login(headers: Headers, data: unknown) {
 }
 
 export async function logout(headers: Headers, actor: Actor | null) {
-  if (actor) await unsubscribe(actor)
+  if (actor) await unsubscribe(actor, await getSessionId(headers))
   return success(await auth.api.signOut({ headers, asResponse: true }), "logout_failed")
 }
 

@@ -13,10 +13,11 @@ export async function listNotifications(actor: Actor, params: URLSearchParams) {
   const [items, [count]] = await Promise.all([
     query<{ id: string; caseId: string | null; href: string }>(
       `SELECT id,kind,urgent,created_at AS "createdAt",read_at AS "readAt",
+         (SELECT detail FROM notifications WHERE id=n.id) AS detail,
          CASE WHEN kind='revoked' THEN NULL ELSE case_id END AS "caseId",
          CASE WHEN kind='revoked' THEN '/cases' ELSE href END AS href,
          starts_at AS "startsAt",event_kind AS "eventKind",minutes_before AS "minutesBefore"
-       FROM visible_notifications WHERE user_id=$1
+       FROM visible_notifications n WHERE user_id=$1
          AND ($2::text IS NULL OR (created_at,id) <
            (SELECT created_at,id FROM notifications WHERE id=$2 AND user_id=$1))
          AND (NOT $3::boolean OR read_at IS NULL)

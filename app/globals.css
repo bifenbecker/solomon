@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@fontsource-variable/roboto/wght.css";
 @import "@fontsource-variable/roboto-condensed/wght.css";
+@import "./feedback.css";
 
 :root {
   color-scheme: light;

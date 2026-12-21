@@ -1,12 +1,14 @@
 "use client"
 
+import { parsePhoneNumberFromString } from "libphonenumber-js/max"
 import { ArrowRight, Fingerprint, LoaderCircle } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
-import { toast, Toaster } from "sonner"
+import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
 import { writeSession } from "@/shared/session"
+import { AppToaster } from "@/shared/ui/app-toaster"
 import { Button } from "@/shared/ui/button"
 import { Field, FieldError, Input, Label } from "@/shared/ui/field"
 import { authenticate } from "./passkey"
@@ -22,6 +24,11 @@ type Fields = {
 }
 
 const trim = (value: string) => value.trim()
+
+function validPhone(raw: string) {
+  const parsed = parsePhoneNumberFromString(raw, { defaultCountry: "UA", extract: false })
+  return parsed?.isValid() && !parsed.ext
+}
 
 function formatPhone(input: HTMLInputElement, event: Event) {
   const raw = input.value
@@ -64,7 +71,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
     trigger,
     setError: setFieldError,
     formState: { errors, isSubmitting },
-  } = useForm<Fields>({ reValidateMode: "onSubmit" })
+  } = useForm<Fields>({ reValidateMode: "onChange" })
   const busy = keyBusy || loginBusy || isSubmitting || !!destination
   function report(message: string) {
     setError(message)
@@ -139,12 +146,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   }
   return (
     <div className="mt-6">
-      <Toaster
-        position="top-center"
-        closeButton
-        theme="light"
-        toastOptions={{ className: "!font-sans" }}
-      />
+      <AppToaster />
       {!registering && (
         <>
           <Button
@@ -155,7 +157,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             onClick={signInWithKey}
           >
             {keyBusy ? (
-              <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
+              <LoaderCircle aria-hidden="true" className="size-5 motion-safe:animate-spin" />
             ) : (
               <Fingerprint aria-hidden="true" className="size-5" />
             )}
@@ -205,6 +207,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
               required: t("badPhone"),
               pattern: { value: /^\+?[\d ()-]+$/, message: t("badPhone") },
               maxLength: { value: 40, message: t("badPhone") },
+              validate: (value) => validPhone(value) || t("badPhone"),
             })}
             onInput={(event) => formatPhone(event.currentTarget, event.nativeEvent)}
             required
@@ -214,7 +217,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             autoComplete={registering ? "tel" : "username"}
             placeholder="067 123 45 67"
             aria-invalid={!!errors.phone}
-            aria-describedby="phone-error"
+            aria-describedby={errors.phone ? "phone-error" : undefined}
           />
           <FieldError id="phone-error">{errors.phone?.message}</FieldError>
         </Field>
@@ -299,7 +302,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
         >
           {t(isSubmitting ? "working" : registering ? "create" : "login")}
           {isSubmitting ? (
-            <LoaderCircle className="size-5 animate-spin" aria-hidden="true" />
+            <LoaderCircle className="size-5 motion-safe:animate-spin" aria-hidden="true" />
           ) : (
             <ArrowRight className="size-5" aria-hidden="true" />
           )}
