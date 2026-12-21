@@ -135,7 +135,7 @@ export function CaseOverview({ item }: { item: CaseItem }) {
     : (["court", "leadName"] as const)
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <Card className="space-y-3 sm:p-5 lg:col-start-2 lg:row-start-1">
+      <Card className="flex flex-col items-start gap-3 sm:p-5 lg:col-start-2 lg:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
         <NextEvent item={item} />
         <Link
