@@ -222,6 +222,11 @@
   }
 
   @media (width < 48rem) {
+    :is(html, body):has([data-workspace]) {
+      overflow: hidden;
+      overscroll-behavior-y: none;
+    }
+
     [data-workspace] {
       container-type: size;
       position: fixed;
@@ -258,7 +263,9 @@
     html:not([data-chat-view]) [data-workspace-scroll] {
       display: block;
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
+      overscroll-behavior-y: var(--workspace-overscroll, auto);
       scroll-padding-block: 1rem;
     }
 

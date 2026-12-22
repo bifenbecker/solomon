@@ -184,23 +184,36 @@ export function MobileNavigation({ lawyer }: { lawyer: boolean }) {
   useLayoutEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
-    const style = document.documentElement.style
+    const root = document.documentElement
+    const { style } = root
+    let top = 0
     const reset = () => {
+      top = 0
       style.removeProperty("--workspace-height")
       style.removeProperty("--workspace-top")
+      style.removeProperty("--workspace-overscroll")
     }
     const resize = () => {
       const { scale, height, offsetTop } = viewport
-      if (scale !== 1) return reset()
+      if (scale !== 1 || height <= 0) return reset()
+      // iOS reports overscroll as a viewport offset too. Only text input can
+      // move the workspace down; after blur, follow the keyboard back up.
+      const pan = Math.max(0, Math.min(offsetTop, root.clientHeight - height))
+      top = document.activeElement?.matches(":read-write") ? pan : Math.min(top, pan)
       style.setProperty("--workspace-height", `${height}px`)
-      style.setProperty("--workspace-top", `${offsetTop}px`)
+      style.setProperty("--workspace-top", `${top}px`)
+      // When zoomed, the browser needs scroll chaining to pan to the navigation.
+      style.setProperty("--workspace-overscroll", "contain")
     }
     resize()
-    viewport.addEventListener("resize", resize)
-    viewport.addEventListener("scroll", resize)
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    viewport.addEventListener("resize", resize, options)
+    viewport.addEventListener("scroll", resize, options)
+    window.addEventListener("resize", resize, options)
+    document.addEventListener("focusin", resize, options)
     return () => {
-      viewport.removeEventListener("resize", resize)
-      viewport.removeEventListener("scroll", resize)
+      controller.abort()
       reset()
     }
   }, [])
