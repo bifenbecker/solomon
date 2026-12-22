@@ -39,15 +39,19 @@ function context() {
     const navigation = performance.getEntriesByType("navigation")[0] as
       | PerformanceNavigationTiming
       | undefined
-    const saved = sessionStorage.getItem(navigation?.type === "reload" ? reload : handoff)
+    const historyTraversal = navigation?.type === "back_forward"
+    const saved = sessionStorage.getItem(
+      navigation?.type === "reload" || historyTraversal ? reload : handoff,
+    )
     sessionStorage.removeItem(handoff)
     sessionStorage.removeItem(reload)
     if (saved) {
-      const { path, id, until } = JSON.parse(saved)
+      const { path, id, savedAt } = JSON.parse(saved)
       if (
-        (navigation?.type === "navigate" || navigation?.type === "reload") &&
-        path === location.pathname &&
-        until > Date.now()
+        savedAt + 10000 > Date.now() &&
+        ((historyTraversal && Math.floor(performance.timeOrigin) <= savedAt) ||
+          ((navigation?.type === "navigate" || navigation?.type === "reload") &&
+            path === location.pathname))
       )
         return (access = id as string)
     }
@@ -66,7 +70,7 @@ function saveAccess(path: string, key: string) {
       JSON.stringify({
         path: new URL(path, location.origin).pathname,
         id: context(),
-        until: Date.now() + 10000,
+        savedAt: Date.now(),
       }),
     )
 }
