@@ -3,9 +3,11 @@
 import Link from "next/link"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
-import { ExternalLink, LockKeyhole, RefreshCw } from "lucide-react"
+import { ChevronDown, ExternalLink, LockKeyhole, PencilLine, RefreshCw } from "lucide-react"
+import type { ReactNode } from "react"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
+import { publicCaseFields } from "@/entities/case/public-fields"
 import { syncCase, useInvalidation, useParties } from "@/features/cases"
 import { api } from "@/shared/api"
 import { Badge, Button, buttonVariants, Card } from "@/shared/ui"
@@ -14,6 +16,18 @@ import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
 type History = {
   history: { date: string; stage: string }[]
   decisions: { id: string; date: string; url: string }[]
+}
+
+function Disclosure({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group border-t open:pb-2">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 font-medium text-primary [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown className="size-4 shrink-0 group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
+  )
 }
 
 function Registry({ item }: { item: CaseItem }) {
@@ -32,51 +46,48 @@ function Registry({ item }: { item: CaseItem }) {
     },
   })
   return (
-    <>
-      <Card className="space-y-3 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-heading text-xl font-semibold text-primary">{t("registry")}</h2>
-          <Badge variant={item.tracking ? "success" : "secondary"}>
-            {t(item.tracking ? "tracking" : "notTracking")}
-          </Badge>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          {item.registryAt ? (
-            <>
-              {t("sourceDate")}: <CaseTime date={item.registryAt} />
-            </>
-          ) : (
-            t("notSynced")
-          )}
+    <Card className="space-y-3 sm:p-5 @3xl:col-start-2 @3xl:row-start-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-heading text-xl font-semibold text-primary">{t("registry")}</h2>
+        <Badge variant={item.tracking ? "success" : "secondary"}>
+          {t(item.tracking ? "tracking" : "notTracking")}
+        </Badge>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {item.registryAt ? (
+          <>
+            {t("sourceDate")}: <CaseTime date={item.registryAt} />
+          </>
+        ) : (
+          t("notSynced")
+        )}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
+          <RefreshCw className={sync.isPending ? "motion-safe:animate-spin" : ""} />
+          {t(sync.isPending ? "working" : "sync")}
+        </Button>
+        <Link className={buttonVariants({ variant: "ghost" })} href="/registry">
+          {t("sources")}
+        </Link>
+      </div>
+      {sync.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("registryError")}
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={sync.isPending} onClick={() => sync.mutate()}>
-            <RefreshCw className={sync.isPending ? "motion-safe:animate-spin" : ""} />
-            {t(sync.isPending ? "working" : "sync")}
-          </Button>
-          <Link className={buttonVariants({ variant: "ghost" })} href="/registry">
-            {t("sources")}
-          </Link>
-        </div>
-        {sync.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("registryError")}
-          </p>
-        )}
-        {(sync.data?.status === "missing" || sync.data?.status === "ambiguous") && (
-          <output className="block text-sm text-warning">
-            {t(sync.data.status === "ambiguous" ? "ambiguous" : "unmatched")}
-          </output>
-        )}
-      </Card>
+      )}
+      {(sync.data?.status === "missing" || sync.data?.status === "ambiguous") && (
+        <output className="block text-sm text-warning">
+          {t(sync.data.status === "ambiguous" ? "ambiguous" : "unmatched")}
+        </output>
+      )}
       {data.isError ? (
         <LoadError retry={() => data.refetch()} />
       ) : !data.data ? (
         <CaseLoading />
       ) : (
-        <>
-          <Card className="space-y-3 sm:p-5">
-            <h2 className="font-heading text-xl font-semibold text-primary">{t("decisions")}</h2>
+        <div>
+          <Disclosure title={`${t("decisions")} · ${data.data.decisions.length}`}>
             {data.data.decisions.length ? (
               <ul className="max-h-[50dvh] divide-y overflow-y-auto">
                 {data.data.decisions.map((decision) => (
@@ -99,9 +110,8 @@ function Registry({ item }: { item: CaseItem }) {
             ) : (
               <p className="text-sm text-muted-foreground">{t("noDecisions")}</p>
             )}
-          </Card>
-          <Card className="space-y-3 sm:p-5">
-            <h2 className="font-heading text-xl font-semibold text-primary">{t("history")}</h2>
+          </Disclosure>
+          <Disclosure title={`${t("history")} · ${data.data.history.length}`}>
             {data.data.history.length ? (
               <ol aria-label={t("history")} className="divide-y">
                 {data.data.history.map((event) => (
@@ -119,10 +129,10 @@ function Registry({ item }: { item: CaseItem }) {
             ) : (
               <p className="text-sm text-muted-foreground">{t("noHistory")}</p>
             )}
-          </Card>
-        </>
+          </Disclosure>
+        </div>
       )}
-    </>
+    </Card>
   )
 }
 
@@ -130,54 +140,66 @@ export function CaseOverview({ item }: { item: CaseItem }) {
   const t = useTranslations("cases")
   const text = useParties(item)
   const lawyer = item.role !== "client"
-  const fields = lawyer
-    ? (["court", "proceeding", "judge", "category", "stage", "leadName"] as const)
-    : (["court", "leadName"] as const)
+  const fields = publicCaseFields(item)
   return (
-    <div className="grid grid-cols-1 items-start gap-4 wrap-anywhere @3xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-start gap-3 wrap-anywhere @3xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] @3xl:grid-rows-[auto_1fr] @3xl:gap-5">
       <Card className="flex flex-col items-start gap-3 sm:p-5 @3xl:col-start-2 @3xl:row-start-1">
         <h2 className="font-heading text-xl font-semibold text-primary">{t("upcoming")}</h2>
         <NextEvent item={item} />
         <Link
-          className={buttonVariants({ variant: "outline" })}
+          className={buttonVariants({ variant: "link", className: "px-0" })}
           href={`/cases/${item.id}?tab=events`}
           scroll={false}
         >
           {t("allEvents")}
         </Link>
       </Card>
-      <div className="grid min-w-0 grid-cols-1 gap-4 @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">
-        <Card className="@container space-y-4 sm:p-5">
+      <Card className="space-y-4 sm:p-5 @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-heading text-xl font-semibold text-primary">{t("details")}</h2>
+          {lawyer && (
+            <Link
+              href={`/cases/${item.id}/edit`}
+              className={buttonVariants({ variant: "ghost", className: "px-2" })}
+            >
+              <PencilLine />
+              {t(fields.length < 5 ? "cardUi.complete" : "cardUi.change")}
+            </Link>
+          )}
+        </div>
+        {fields.length ? (
           <dl className="divide-y">
             {fields.map((key) => (
-              <div
-                key={key}
-                className="grid gap-1 py-3 first:pt-0 last:pb-0 @xs:grid-cols-[1fr_2fr] @xs:gap-4"
-              >
+              <div key={key} className="grid grid-cols-[36%_1fr] gap-3 py-3 first:pt-0 last:pb-0">
                 <dt className="text-sm text-muted-foreground">{t(key)}</dt>
-                <dd className="wrap-anywhere">
-                  {item[key] || <span className="text-sm text-muted-foreground">{t("missing")}</span>}
-                </dd>
+                <dd>{item[key]}</dd>
               </div>
             ))}
           </dl>
-          {item.tags.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {item.tags.map((tag) => (
-                <Badge key={tag} variant="secondary">
-                  #{tag}
-                </Badge>
-              ))}
-            </div>
-          )}
-        </Card>
+        ) : (
+          <p className="text-muted-foreground">{t(lawyer ? "cardUi.empty" : "noCourt")}</p>
+        )}
+        {item.tags.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {item.tags.map((tag) => (
+              <Badge key={tag} variant="secondary">
+                #{tag}
+              </Badge>
+            ))}
+          </div>
+        )}
+        <p className="text-sm text-muted-foreground">
+          {t("leadName")} · {item.leadName || t("missing")}
+        </p>
         {lawyer && (
-          <Card className="space-y-3 sm:p-5">
-            <h2 className="flex items-center gap-2 font-heading text-xl font-semibold text-primary">
-              <LockKeyhole className="size-4" />
-              {t("parties")}
-            </h2>
+          <Disclosure
+            title={
+              <span className="flex items-center gap-2">
+                <LockKeyhole className="size-4" />
+                {t("parties")}
+              </span>
+            }
+          >
             {text ? (
               <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
             ) : (
@@ -185,14 +207,10 @@ export function CaseOverview({ item }: { item: CaseItem }) {
                 {t(text === null ? "lockedEdit" : text === undefined ? "opening" : "missing")}
               </p>
             )}
-          </Card>
+          </Disclosure>
         )}
-      </div>
-      {lawyer && (
-        <div className="grid min-w-0 grid-cols-1 gap-4 @3xl:col-start-2 @3xl:row-start-2">
-          <Registry item={item} />
-        </div>
-      )}
+      </Card>
+      {lawyer && <Registry item={item} />}
     </div>
   )
 }

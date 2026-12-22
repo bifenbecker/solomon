@@ -1,13 +1,10 @@
 @media screen {
-  [data-workspace]:has([data-case-list]) {
-    height: var(--workspace-height, 100dvh);
-  }
-
-  [data-workspace-scroll]:has(> #main > [data-case-list]),
-  #main:has(> [data-case-list]) {
-    display: flex;
+  [data-workspace-scroll]:has([data-case-list]) {
+    display: block;
     min-width: 0;
     flex: 1;
-    flex-direction: column;
+    height: var(--workspace-height, 100dvh);
+    overflow-y: auto;
+    overflow-anchor: none;
   }
 }

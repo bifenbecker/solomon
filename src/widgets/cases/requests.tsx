@@ -33,10 +33,10 @@ export function Invitations() {
   if (invites.isError) return <LoadError retry={() => invites.refetch()} message={t("requestsError")} />
   if (!invites.data?.items.length) return null
   return (
-    <Card className="space-y-2">
-      <h2 className="flex items-center gap-2 font-semibold text-primary">
+    <Card className="space-y-2 rounded-2xl sm:p-6">
+      <h2 className="flex items-center gap-2 font-heading text-[22px] font-semibold text-primary">
         <MailOpen className="size-5" />
-        {t("invitations")}
+        {t("invitations")} · {invites.data.items.length}
       </h2>
       <ul className="max-h-[30dvh] divide-y overflow-y-auto">
         {invites.data.items.map((request) => (
@@ -65,6 +65,7 @@ export function Invitations() {
                 caseId={request.caseId}
                 number={request.number}
                 userId={request.userId}
+                name={request.leadName}
                 requestUpdatedAt={request.requestUpdatedAt}
               />
             ) : (

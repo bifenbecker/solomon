@@ -16,9 +16,13 @@ import {
   DialogTitle,
   DialogTrigger,
   Field,
+  FieldDescription,
   FieldError,
   Input,
   Label,
+  SelectField,
+  SelectTrigger,
+  SelectValue,
 } from "@/shared/ui"
 import { parseCode } from "./invite-code"
 
@@ -72,7 +76,7 @@ export function InviteMember({ caseId }: { caseId: string }) {
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <DialogTrigger render={<Button />}>
         <UserPlus />
-        {t("invite")}
+        {t("membersUi.invite")}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -141,29 +145,25 @@ export function InviteMember({ caseId }: { caseId: string }) {
           </>
         ) : (
           <>
-            <fieldset className="space-y-2" disabled={invite.isPending}>
-              <legend className="mb-1 text-sm font-medium">{t("role")}</legend>
-              {(["client", "lawyer"] as const).map((value) => (
-                <label
-                  key={value}
-                  className="flex cursor-pointer items-start gap-3 rounded-xl border p-4 has-checked:border-primary has-checked:bg-muted"
-                >
-                  <input
-                    type="radio"
-                    name="role"
-                    className="mt-1 size-4 shrink-0 accent-primary"
-                    checked={role === value}
-                    onChange={() => setRole(value)}
-                  />
-                  <span className="font-medium text-primary">
-                    {t(value)}
-                    <span className="mt-1 block text-sm font-normal text-muted-foreground">
-                      {t(value === "client" ? "clientHelp" : "lawyerHelp")}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+            <Field>
+              <Label htmlFor="invite-role">{t("role")}</Label>
+              <SelectField<"client" | "lawyer">
+                items={[
+                  { value: "client", label: t("client") },
+                  { value: "lawyer", label: t("lawyer") },
+                ]}
+                value={role}
+                disabled={invite.isPending}
+                onValueChange={setRole}
+              >
+                <SelectTrigger id="invite-role" aria-describedby="invite-role-help">
+                  <SelectValue />
+                </SelectTrigger>
+              </SelectField>
+              <FieldDescription id="invite-role-help" aria-live="polite">
+                {t(role === "client" ? "clientHelp" : "lawyerHelp")}
+              </FieldDescription>
+            </Field>
             {invite.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {t("actionError")}

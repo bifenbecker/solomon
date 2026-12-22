@@ -79,6 +79,8 @@ export async function getCase(actor: Actor, id: string) {
 }
 
 const nextDate = `least("nextHearing", "nextDeadline")`
+const inTrash = () =>
+  `m.role='lead' AND c.deleted_at > now() - interval '1 day' * ${getConfig().trashDays}`
 const order = {
   next: `${nextDate} ASC NULLS LAST, "updatedAt" DESC, id DESC`,
   updated: `"updatedAt" DESC, id DESC`,
@@ -94,7 +96,7 @@ export async function listCases(actor: Actor, params: URLSearchParams) {
   const scope = {
     active: "c.deleted_at IS NULL AND c.archived_at IS NULL",
     archive: "c.deleted_at IS NULL AND c.archived_at IS NOT NULL",
-    trash: `m.role='lead' AND c.deleted_at > now() - interval '1 day' * ${getConfig().trashDays}`,
+    trash: inTrash(),
   }
   const roles = await collectionRoles(actor, p.scope === "trash" ? "manage" : "read")
   const where = [scope[p.scope], `m.role=ANY(${bind(roles)}::text[])`]
@@ -125,8 +127,8 @@ export async function listCases(actor: Actor, params: URLSearchParams) {
       }
     }
   }
-  const rows = await query<{ item: CaseItem; next: string | null }>(
-    `SELECT row_to_json(v) AS item, to_json(${nextDate}) AS next
+  const rows = await query<{ item: CaseItem; next: string | null; total?: number }>(
+    `SELECT row_to_json(v) AS item, to_json(${nextDate}) AS next${cursor ? "" : ", count(*) OVER ()::int AS total"}
      FROM (${visibleCases} AND ${where.join(" AND ")}) v
      ${after} ORDER BY ${order[p.sort]} LIMIT ${bind(p.limit + 1)}`,
     values,
@@ -142,22 +144,32 @@ export async function listCases(actor: Actor, params: URLSearchParams) {
       JSON.stringify({ sort: p.sort, id, number, asOf, updatedAt, nextAt: last.next }),
     ).toString("base64url")
   }
-  return { items, nextCursor }
+  return { items, nextCursor, total: cursor ? undefined : (rows[0]?.total ?? 0) }
 }
 
 export async function caseFilters(actor: Actor) {
+  const [read, manage] = await Promise.all([
+    collectionRoles(actor, "read"),
+    collectionRoles(actor, "manage"),
+  ])
   const [result] = await query(
     `WITH visible AS (
-       SELECT c.court, c.category, c.stage, c.tags, m.role
+       SELECT c.court, c.category, c.stage, c.tags, m.role, c.archived_at
        FROM members m JOIN cases c ON c.id=m.case_id
        WHERE m.user_id=$1 AND m.role=ANY($2::text[]) AND c.deleted_at IS NULL
      )
      SELECT
+       json_build_object(
+         'active', (SELECT count(*) FROM visible WHERE archived_at IS NULL),
+         'archive', (SELECT count(*) FROM visible WHERE archived_at IS NOT NULL),
+         'trash', (SELECT count(*) FROM members m JOIN cases c ON c.id=m.case_id
+                   WHERE m.user_id=$1 AND m.role=ANY($3::text[]) AND ${inTrash()})
+       ) AS counts,
        ARRAY(SELECT DISTINCT court FROM visible WHERE court<>'' ORDER BY court) AS courts,
        ARRAY(SELECT DISTINCT category FROM visible WHERE role<>'client' AND category<>'' ORDER BY category) AS categories,
        ARRAY(SELECT DISTINCT stage FROM visible WHERE role<>'client' AND stage<>'' ORDER BY stage) AS stages,
        ARRAY(SELECT DISTINCT tag FROM visible, unnest(tags) tag WHERE role<>'client' ORDER BY tag) AS tags`,
-    [actor.id, await collectionRoles(actor, "read")],
+    [actor.id, read, manage],
   )
   return result
 }
