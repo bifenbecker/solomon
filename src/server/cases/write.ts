@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { isNumber } from "../../shared/case-number.ts"
 import { recordId } from "../../shared/record-id.ts"
 import type { Actor } from "../access.ts"
 import { transaction } from "../db.ts"
@@ -43,12 +44,7 @@ const fields = z
 const create = fields.extend({
   id: z.uuid(),
   nonce: z.uuid(),
-  number: z
-    .string()
-    .trim()
-    .min(1)
-    .max(128)
-    .refine((value) => !value.includes("\0")),
+  number: z.string().trim().max(128).refine(isNumber),
 })
 const patch = fields.extend({
   action: z.enum(["archive", "unarchive", "trash", "restore"]).optional(),

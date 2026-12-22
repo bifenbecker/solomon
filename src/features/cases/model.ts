@@ -11,10 +11,7 @@ export type RegistryItem = Pick<
   "number" | "court" | "judge" | "category" | "stage" | "proceeding" | "nextHearing" | "updatedAt"
 >
 
-export const isNumber = (value: string) => {
-  if (!value.includes("/") && value.replace(/\D/g, "").length >= 9) return false
-  return /^(?=.{1,128}$)\d+[а-яіїєґ]?(?:[./-](?:\d+|[а-яіїєґa-z]{1,3}))*$/iu.test(value)
-}
+export { isNumber } from "@/shared/case-number"
 
 export function useCase(id: string) {
   const actor = useActor()

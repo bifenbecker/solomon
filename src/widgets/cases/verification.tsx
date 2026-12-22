@@ -4,7 +4,7 @@ import { useState } from "react"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Fingerprint } from "lucide-react"
+import { KeyRound } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import type { RequestVerification } from "@/entities/case"
@@ -45,7 +45,11 @@ export function Fingerprints({ values }: { values: string[] }) {
   return (
     <div className="space-y-2">
       {values.map((value) => (
-        <code className="block rounded-lg bg-muted p-3 text-sm break-all select-all" key={value}>
+        <code
+          dir="ltr"
+          className="block rounded-xl bg-muted p-4 text-base leading-6 text-primary select-all"
+          key={value}
+        >
           {value
             .toUpperCase()
             .match(/.{1,4}/g)
@@ -60,8 +64,10 @@ type Props = {
   caseId: string
   number: string
   userId: string
+  name: string
   requestUpdatedAt: string
   onApproved?: () => void
+  onReject?: () => void
 }
 
 export function VerifyRequest(props: Props) {
@@ -69,9 +75,10 @@ export function VerifyRequest(props: Props) {
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="sm" />}>
-        <Fingerprint />
-        {t("review")}
+      <DialogTrigger render={<Button variant="ghost" size="sm" />}>
+        <KeyRound />
+        {t(props.onReject ? "membersUi.request" : "membersUi.compare")}
+        <span className="sr-only"> · {props.name}</span>
       </DialogTrigger>
       {open && <Verification {...props} close={() => setOpen(false)} />}
     </Dialog>
@@ -82,8 +89,10 @@ function Verification({
   caseId,
   number,
   userId,
+  name,
   requestUpdatedAt,
   onApproved,
+  onReject,
   close,
 }: Props & { close: () => void }) {
   const t = useTranslations("cases")
@@ -154,16 +163,19 @@ function Verification({
   const approve = lead && both
   const action = approve ? "approve" : "verify"
   const checkId = `${action}:${code}`
-  const changed = pair && (pair.userId !== userId || pair.requestUpdatedAt !== requestUpdatedAt)
+  const changed =
+    review.error?.message === "not_found" ||
+    (pair && (pair.userId !== userId || pair.requestUpdatedAt !== requestUpdatedAt))
   return (
     <DialogContent className="@container wrap-anywhere">
       <DialogHeader>
         <DialogTitle>
-          {t("verification.title")} · № {number}
+          {t("membersUi.compare")} · № {number}
         </DialogTitle>
+        <h3 className="font-heading text-lg font-semibold">{name}</h3>
         <DialogDescription>{t("verification.help")}</DialogDescription>
       </DialogHeader>
-      {changed || review.error?.message === "not_found" ? (
+      {changed ? (
         <p role="alert">{t("requestChanged")}</p>
       ) : review.isError ? (
         <LoadError retry={() => review.refetch()} />
@@ -174,7 +186,7 @@ function Verification({
           {code ? (
             <code
               dir="ltr"
-              className="rounded-xl bg-muted p-3 text-center text-lg leading-relaxed font-semibold whitespace-pre-wrap text-primary tabular-nums select-all @xs:text-2xl"
+              className="rounded-xl bg-muted p-3 text-center text-base leading-relaxed font-semibold whitespace-pre-wrap text-primary tabular-nums select-all @xs:text-2xl"
             >
               {code}
             </code>
@@ -193,7 +205,9 @@ function Verification({
                   {person.name} · {person.role}
                   {person.id === actor.id && ` · ${t("you")}`}
                 </strong>
-                <span>{t(person.confirmed ? "verification.confirmed" : "verification.waiting")}</span>
+                <span className={person.confirmed ? "text-success" : "text-muted-foreground"}>
+                  {t(person.confirmed ? "verification.confirmed" : "verification.waiting")}
+                </span>
               </p>
             ))}
           </div>
@@ -257,6 +271,15 @@ function Verification({
             )}
           </DialogFooter>
         </>
+      )}
+      {onReject && (
+        <DialogClose
+          render={<Button variant="ghost" className="text-destructive" />}
+          disabled={change.isPending || changed}
+          onClick={onReject}
+        >
+          {t("action.reject")}
+        </DialogClose>
       )}
     </DialogContent>
   )

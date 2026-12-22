@@ -4,11 +4,22 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
-import { KeyRound, UserRound } from "lucide-react"
+import { KeyRound } from "lucide-react"
 import { toast } from "sonner"
 import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
-import { Badge, Button, Card } from "@/shared/ui"
+import {
+  Button,
+  Card,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/shared/ui"
 import type { CaseItem, Member } from "@/entities/case"
 import { CaseConfirmation, InviteMember, useInvalidation } from "@/features/cases"
 import { CaseLoading, LoadError } from "./common"
@@ -77,94 +88,94 @@ export function CaseMembers({ item }: { item: CaseItem }) {
   const active = members.data.items.filter((member) => member.status === "active")
   function entry(member: Member) {
     const self = member.userId === actor.id
+    const action = self
+      ? lead
+        ? null
+        : "leave"
+      : lead
+        ? member.status === "pending"
+          ? "reject"
+          : "revoke"
+        : null
+    const initials = member.name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => Array.from(part)[0])
+      .join("")
+      .toUpperCase()
     return (
-      <li
-        key={member.userId}
-        className="flex flex-wrap items-start justify-between gap-3 py-4 last:pb-0"
-      >
-        <div className="flex min-w-0 flex-1 basis-52 items-start gap-3">
-          <span className="hidden size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-primary @xl:flex">
-            <UserRound className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-medium wrap-anywhere">
-                {member.name}
-                {self && ` · ${t("you")}`}
-              </h3>
-              <Badge variant={member.role === "lead" ? "default" : "secondary"}>{t(member.role)}</Badge>
-            </div>
-            <details>
-              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-primary">
-                {t("keys")}
-              </summary>
-              <Fingerprints values={member.fingerprints} />
-            </details>
-          </div>
+      <li key={member.userId} className="flex items-center gap-3 py-4 last:pb-0">
+        <span
+          aria-hidden="true"
+          className="hidden size-10 shrink-0 place-items-center rounded-full bg-secondary font-medium text-primary @md:grid"
+        >
+          {initials}
+        </span>
+        <div className="min-w-0 flex-1 wrap-anywhere">
+          <h3>
+            {member.name}
+            {self && ` · ${t("you")}`}
+          </h3>
+          <p className="text-sm text-muted-foreground">{t(member.role)}</p>
         </div>
-        {lead && !self && (
-          <div className="flex flex-wrap gap-2">
-            {member.status === "pending" ? (
-              <>
-                {member.requestUpdatedAt && (
-                  <VerifyRequest
-                    key={member.requestUpdatedAt}
-                    caseId={item.id}
-                    number={item.number}
-                    userId={member.userId}
-                    requestUpdatedAt={member.requestUpdatedAt}
-                    onApproved={() => {
-                      if (member.role === "lawyer" && item.parties) share.mutate()
-                    }}
-                  />
-                )}
-                <Button size="sm" variant="outline" onClick={() => open("reject", member)}>
-                  {t("action.reject")}
-                </Button>
-              </>
-            ) : (
-              <>
-                {member.role === "lawyer" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={share.isPending}
-                    onClick={() => open("transfer", member)}
+        {action === "reject" && member.requestUpdatedAt ? (
+          <VerifyRequest
+            key={member.requestUpdatedAt}
+            caseId={item.id}
+            number={item.number}
+            userId={member.userId}
+            name={member.name}
+            requestUpdatedAt={member.requestUpdatedAt}
+            onReject={() => open("reject", member)}
+            onApproved={() => {
+              if (member.role === "lawyer" && item.parties) share.mutate()
+            }}
+          />
+        ) : (
+          <Dialog>
+            <DialogTrigger render={<Button variant="ghost" size="sm" />}>
+              <KeyRound />
+              {t("membersUi.keys")}
+              <span className="sr-only"> · {member.name}</span>
+            </DialogTrigger>
+            <DialogContent className="wrap-anywhere">
+              <DialogHeader>
+                <DialogTitle>{t("membersUi.compare")}</DialogTitle>
+                <h3 className="font-heading text-lg font-semibold">{member.name}</h3>
+                <DialogDescription>{t(self ? "membersUi.show" : "membersUi.help")}</DialogDescription>
+              </DialogHeader>
+              <Fingerprints values={member.fingerprints} />
+              {action && (
+                <DialogFooter>
+                  {action === "revoke" && member.role === "lawyer" && (
+                    <DialogClose
+                      render={<Button variant="outline" />}
+                      disabled={share.isPending}
+                      onClick={() => open("transfer", member)}
+                    >
+                      {t("action.transfer")}
+                    </DialogClose>
+                  )}
+                  <DialogClose
+                    render={<Button variant="outline" className="text-destructive" />}
+                    onClick={() => open(action, member)}
                   >
-                    {t("action.transfer")}
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-destructive"
-                  onClick={() => open("revoke", member)}
-                >
-                  {t("action.revoke")}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-        {self && !lead && (
-          <Button size="sm" variant="outline" onClick={() => open("leave", member)}>
-            {t("action.leave")}
-          </Button>
+                    {t(`action.${action}`)}
+                  </DialogClose>
+                </DialogFooter>
+              )}
+            </DialogContent>
+          </Dialog>
         )}
       </li>
     )
   }
   return (
-    <div className="space-y-4">
-      {pending.length > 0 && (
-        <Card className="border-warning/40 sm:p-5">
-          <h2 className="font-heading text-xl font-semibold text-primary">{t("requests")}</h2>
-          <ul className="divide-y">{pending.map(entry)}</ul>
-        </Card>
-      )}
-      <Card className="sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-          <h2 className="font-heading text-xl font-semibold text-primary">
+    <div className="@container space-y-4">
+      <Card className="rounded-2xl sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-heading text-[22px] font-semibold text-primary">
             {t("members")} · {active.length}
           </h2>
           {lead && <InviteMember caseId={item.id} />}
@@ -189,6 +200,14 @@ export function CaseMembers({ item }: { item: CaseItem }) {
           </div>
         )}
       </Card>
+      {pending.length > 0 && (
+        <Card className="rounded-2xl sm:p-6">
+          <h2 className="font-heading text-[22px] font-semibold text-primary">
+            {t("membersUi.requests")} · {pending.length}
+          </h2>
+          <ul className="divide-y">{pending.map(entry)}</ul>
+        </Card>
+      )}
       {dialog && (
         <CaseConfirmation
           title={t(`action.${dialog.action}`)}

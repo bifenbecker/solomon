@@ -3,12 +3,13 @@
 import { useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
-import { Check, PencilLine, Search } from "lucide-react"
+import { ChevronRight, Search } from "lucide-react"
 import { useActor } from "@/shared/session"
 import { api } from "@/shared/api"
-import { Badge, Button, Card, Field, FieldError, Input, Label } from "@/shared/ui"
+import { isNumber } from "@/shared/case-number"
+import { Button, Card, Field, FieldError, Input, Label } from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
-import { isNumber, useCase, useParties, type RegistryItem } from "@/features/cases"
+import { useCase, useParties, type RegistryItem } from "@/features/cases"
 import { BackLink, CaseEditor, CaseLoading, CaseTime, LoadError } from "@/widgets/cases"
 
 function EditForm({ item: initialItem }: { item: CaseItem }) {
@@ -26,11 +27,10 @@ export function EditCasePage({ id }: { id: string }) {
   const query = useCase(id)
   const item = query.data
   return (
-    <section className="mx-auto max-w-3xl space-y-4">
-      <BackLink item={item} />
-      <h1 className="font-heading text-3xl font-semibold text-primary">{t("editTitle")}</h1>
+    <section className="mx-auto max-w-[736px] space-y-5">
+      {(!item || item.role === "client" || item.deletedAt) && <BackLink item={item} />}
       {query.isError && item && <LoadError retry={() => query.refetch()} />}
-      {(query.isError && !item) || item?.role === "client" ? (
+      {(query.isError && !item) || item?.role === "client" || item?.deletedAt ? (
         <LoadError message={t("unavailable")} retry={() => query.refetch()} />
       ) : item ? (
         <EditForm key={item.id} item={item} />
@@ -44,45 +44,34 @@ export function EditCasePage({ id }: { id: string }) {
 function Preview({ item, onSelect }: { item: RegistryItem; onSelect: () => void }) {
   const t = useTranslations("cases")
   return (
-    <Card className="@container space-y-4 wrap-anywhere sm:p-6">
-      <h3 className="text-lg font-semibold text-primary">{item.court || t("noCourt")}</h3>
-      <dl className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
-        {(["proceeding", "judge", "category", "stage", "nextHearing"] as const).map((key) => (
-          <div key={key} className="space-y-1">
-            <dt className="text-sm text-muted-foreground">{t(key)}</dt>
-            <dd>
-              {!item[key] ? (
-                <Badge variant="warning">{t("missing")}</Badge>
-              ) : key === "nextHearing" ? (
-                <CaseTime date={item[key]} />
-              ) : (
-                item[key]
-              )}
-            </dd>
-          </div>
-        ))}
-        <div className="space-y-1">
-          <dt className="text-sm text-muted-foreground">{t("sourceDate")}</dt>
-          <dd>
-            <CaseTime date={item.updatedAt} />
-          </dd>
-        </div>
-      </dl>
-      <Button onClick={onSelect}>
-        <Check />
-        {t("choose")}
-      </Button>
-    </Card>
+    <Button
+      type="button"
+      variant="ghost"
+      className="w-full justify-between px-2 py-3 text-left"
+      onClick={onSelect}
+    >
+      <span className="min-w-0 wrap-anywhere">
+        {item.court || t("noCourt")}
+        <span className="block font-normal text-muted-foreground">
+          {[item.proceeding, item.judge, item.stage].filter(Boolean).join(" · ")}
+        </span>
+        {item.nextHearing && <CaseTime date={item.nextHearing} />}
+      </span>
+      <ChevronRight />
+    </Button>
   )
 }
 
 export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
   const actor = useActor()
   const t = useTranslations("cases")
-  const [number, setNumber] = useState(isNumber(initialNumber) ? initialNumber : "")
+  const [number, setNumber] = useState(() => {
+    const value = initialNumber.replace(/[№\s]/gu, "")
+    return isNumber(value) ? value : ""
+  })
   const numberInput = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState(number)
-  const [touched, setTouched] = useState(false)
+  const [invalid, setInvalid] = useState(false)
   const [choice, setChoice] = useState<RegistryItem | "manual">()
   const preview = useQuery({
     queryKey: ["registry", "search", search],
@@ -92,45 +81,41 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
         { signal },
       ),
     enabled: actor.lawyer && !!search && !choice,
+    staleTime: "static",
+    gcTime: 0,
     retry: false,
   })
-  const normalized = number.replace(/[№\s]/gu, "")
-  const invalid = touched && !isNumber(normalized)
+  const selected = choice ?? (preview.data?.items.length === 1 ? preview.data.items[0] : undefined)
   function lookup(manual: boolean) {
+    const normalized = number.replace(/[№\s]/gu, "")
     if (!isNumber(normalized)) {
-      setTouched(true)
+      setInvalid(true)
       numberInput.current?.focus()
       return
     }
-    setSearch(normalized)
+    setNumber(normalized)
     if (manual) setChoice("manual")
     else if (search === normalized) void preview.refetch()
+    else setSearch(normalized)
   }
   return (
-    <section className="mx-auto max-w-3xl space-y-4">
-      <BackLink />
-      <h1 className="font-heading text-3xl font-semibold text-primary">{t("add")}</h1>
+    <section className="mx-auto max-w-[736px] space-y-5">
+      {(!actor.lawyer || !selected) && <BackLink />}
       {!actor.lawyer ? (
         <LoadError message={t("unavailable")} />
-      ) : choice ? (
-        <>
-          <Card className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 wrap-anywhere">
-              <p className="text-sm text-muted-foreground">
-                {t(choice === "manual" ? "manual" : "fromRegistry")}
-              </p>
-              <h2 className="text-xl font-semibold text-primary">№ {search}</h2>
-            </div>
-            <Button variant="outline" onClick={() => setChoice(undefined)}>
-              <PencilLine />
-              {t("changeNumber")}
-            </Button>
-          </Card>
-          <CaseEditor number={search} preview={choice === "manual" ? undefined : choice} />
-        </>
+      ) : selected ? (
+        <CaseEditor
+          number={number}
+          preview={selected === "manual" ? undefined : selected}
+          onBack={() => {
+            setChoice(undefined)
+            setSearch("")
+          }}
+        />
       ) : (
         <>
-          <Card className="@container sm:p-6">
+          <h1 className="font-heading text-3xl font-semibold text-primary">{t("editorUi.new")}</h1>
+          <Card className="@container space-y-4 sm:p-6">
             <form
               noValidate
               className="space-y-4"
@@ -149,51 +134,57 @@ export function CreateCasePage({ initialNumber }: { initialNumber: string }) {
                     spellCheck={false}
                     autoComplete="off"
                     maxLength={128}
+                    placeholder={t("editorUi.example")}
                     value={number}
                     onChange={(event) => {
                       setNumber(event.target.value)
-                      setTouched(true)
+                      setInvalid(false)
                       setSearch("")
                     }}
                     aria-invalid={invalid}
-                    aria-describedby={invalid ? "number-error" : undefined}
+                    aria-describedby={invalid ? "number-error number-help" : "number-help"}
                   />
                   <Button type="submit" disabled={preview.isFetching}>
                     <Search />
-                    {t(preview.isFetching ? "working" : "find")}
+                    {t(preview.isFetching ? "working" : "editorUi.check")}
                   </Button>
                 </div>
-                {invalid && <FieldError id="number-error">{t("numberError")}</FieldError>}
+                {invalid && <FieldError id="number-error">{t("editorUi.invalid")}</FieldError>}
               </Field>
-              <p className="text-sm text-muted-foreground">{t("previewHelp")}</p>
+              <p id="number-help" className="text-sm text-muted-foreground">
+                {t("editorUi.help")}
+              </p>
             </form>
-          </Card>
-          {search &&
-            (preview.isError ? (
-              <LoadError message={t("registryError")} retry={() => preview.refetch()} />
-            ) : preview.isPending ? (
-              <CaseLoading />
-            ) : preview.data.items.length ? (
-              <>
-                <h2 className="font-heading text-xl font-semibold text-primary">{t("chooseTitle")}</h2>
-                {preview.data.truncated && <p className="text-sm text-warning">{t("truncated")}</p>}
-                {preview.data.items.map((item, index) => (
-                  <Preview
-                    item={item}
-                    key={`${item.court}-${item.proceeding}-${index}`}
-                    onSelect={() => setChoice(item)}
-                  />
+            <div aria-live="polite">
+              {search &&
+                (preview.isError ? (
+                  <LoadError message={t("registryError")} retry={() => preview.refetch()} />
+                ) : preview.isPending ? (
+                  <CaseLoading />
+                ) : preview.data.items.length ? (
+                  <>
+                    <h2 className="font-heading text-xl font-semibold text-primary">
+                      {t("editorUi.choose")}
+                    </h2>
+                    {preview.data.truncated && <p className="text-sm text-warning">{t("truncated")}</p>}
+                    <div className="divide-y">
+                      {preview.data.items.map((item, index) => (
+                        <Preview
+                          item={item}
+                          key={`${item.court}-${item.proceeding}-${index}`}
+                          onSelect={() => setChoice(item)}
+                        />
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="rounded-lg bg-muted p-4 text-sm">{t("editorUi.none")}</p>
                 ))}
-              </>
-            ) : (
-              <Card>
-                <output>{t("noRegistry")}</output>
-              </Card>
-            ))}
-          <Button variant="outline" onClick={() => lookup(true)}>
-            <PencilLine />
-            {t("manual")}
-          </Button>
+            </div>
+            <Button variant="link" className="px-0" onClick={() => lookup(true)}>
+              {t("editorUi.manual")}
+            </Button>
+          </Card>
         </>
       )}
     </section>
