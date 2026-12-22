@@ -5,27 +5,36 @@ import { Skeleton } from "./surfaces"
 export function CabinetLoader() {
   const t = useTranslations("common")
   return (
-    <output className="fixed inset-0 grid place-content-center justify-items-center gap-6 overflow-auto bg-primary p-6 text-center font-medium text-primary-foreground">
-      <span className="relative grid size-28 place-items-center" aria-hidden="true">
-        <img src="/solomon-seal.png" width="70" height="70" alt="" />
+    <output className="fixed inset-0 grid place-items-center bg-[#edf6f9]/10 backdrop-blur-[3px]">
+      <span className="relative size-[92px] text-primary" aria-hidden="true">
+        <span className="absolute inset-0 bg-current [mask:url(/solomon-seal.png)_center/contain_no-repeat]" />
         <svg
-          viewBox="0 0 112 112"
+          viewBox="0 0 100 100"
           fill="none"
-          className="absolute inset-0 size-full motion-safe:animate-[spin_1.85s_linear_infinite]"
+          strokeLinecap="round"
+          className="cabinet-orbits absolute -inset-[10%] size-[120%]"
         >
-          <circle cx="56" cy="56" r="53" stroke="#a7c4ce" strokeOpacity=".33" strokeWidth="1.5" />
           <circle
-            cx="56"
-            cy="56"
-            r="53"
-            stroke="#93d84f"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeDasharray="98 236"
+            cx="50"
+            cy="50"
+            r="45"
+            pathLength="100"
+            stroke="#65a826"
+            strokeWidth="2.4"
+            strokeDasharray="20 30"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="48.5"
+            pathLength="100"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeDasharray="10 40"
           />
         </svg>
       </span>
-      {t("opening")}
+      <span className="sr-only">{t("opening")}</span>
     </output>
   )
 }

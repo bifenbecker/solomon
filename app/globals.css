@@ -284,3 +284,29 @@ html[data-concealed] body > :not([data-access]) {
 html[data-preview] {
   filter: blur(24px);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cabinet-orbits circle {
+    --rotation: 1.5turn;
+    transform-origin: center;
+    animation: cabinet-orbit 3.6s infinite;
+  }
+
+  .cabinet-orbits circle:last-child {
+    --rotation: -2turn;
+  }
+}
+
+@keyframes cabinet-orbit {
+  from {
+    transform: rotate(0turn);
+    animation-timing-function: cubic-bezier(0.3333, 0.15, 0.6667, 0.48333);
+  }
+  50% {
+    transform: rotate(calc(var(--rotation) / 2));
+    animation-timing-function: cubic-bezier(0.3333, 0.51667, 0.6667, 0.85);
+  }
+  to {
+    transform: rotate(var(--rotation));
+  }
+}
