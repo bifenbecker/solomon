@@ -280,3 +280,7 @@
 html[data-concealed] body > :not([data-access]) {
   display: none !important;
 }
+
+html[data-preview] {
+  filter: blur(24px);
+}

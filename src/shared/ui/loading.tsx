@@ -5,7 +5,7 @@ import { Skeleton } from "./surfaces"
 export function CabinetLoader() {
   const t = useTranslations("common")
   return (
-    <output className="grid min-h-dvh place-content-center justify-items-center gap-6 bg-primary p-6 font-medium text-primary-foreground">
+    <output className="fixed inset-0 grid place-content-center justify-items-center gap-6 overflow-auto bg-primary p-6 text-center font-medium text-primary-foreground">
       <span className="relative grid size-28 place-items-center" aria-hidden="true">
         <img src="/solomon-seal.png" width="70" height="70" alt="" />
         <svg

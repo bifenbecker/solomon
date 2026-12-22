@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl"
 import { Fingerprint } from "lucide-react"
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser"
 import { api, ApiProblem, post, problemDetail } from "@/shared/api"
-import { installed, navigate, resetLaunch } from "@/shared/access"
+import { installed, navigate, prepareReload, protectPreview, resetLaunch } from "@/shared/access"
 import { AccountName, type SessionState } from "@/shared/session"
 import { Brand } from "@/shared/ui/brand"
 import { LanguageSelector } from "@/shared/ui/language-selector"
@@ -56,6 +56,7 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
   const [error, setError] = useState("")
   const [until, setUntil] = useState<number>()
   const actions = useRef<{ unlock: (password?: string) => void; retry: () => void } | null>(null)
+  useEffect(protectPreview, [])
   useEffect(() => {
     let active = true
     let checking = false
@@ -219,7 +220,7 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
         if (current === generation) checking = false
       }
     }
-    function hide() {
+    function hide(discarded = false) {
       if (suspended || confirming) return
       suspended = true
       hiddenAt = Date.now()
@@ -227,7 +228,7 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
       generation++
       checking = false
       conceal()
-      if (pwa && needsRefresh) {
+      if (pwa && needsRefresh && !discarded) {
         timer = window.setTimeout(lockOffline, 60000)
         hideRequest = api("/api/access", {
           method: "POST",
@@ -277,7 +278,14 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
     const controller = new AbortController()
     const options = { signal: controller.signal }
     document.addEventListener("visibilitychange", visible, options)
-    window.addEventListener("pagehide", hide, options)
+    window.addEventListener(
+      "pagehide",
+      (event) => {
+        if (pwa && opened && !event.persisted) prepareReload()
+        hide(!event.persisted)
+      },
+      options,
+    )
     window.addEventListener("pageshow", restore, options)
     window.addEventListener("focus", focus, options)
     window.addEventListener("online", reconnect, options)
