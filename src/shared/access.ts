@@ -11,23 +11,44 @@ export function installed() {
 
 let access: string | undefined
 const handoff = "solomon-navigation"
+const reload = "solomon-reload"
+
+export function protectPreview() {
+  if (!installed()) return
+  const blur = () => document.documentElement.setAttribute("data-preview", "")
+  const focus = () => document.documentElement.removeAttribute("data-preview")
+  if (!document.hasFocus()) blur()
+  window.addEventListener("blur", blur)
+  window.addEventListener("focus", focus)
+  return () => {
+    window.removeEventListener("blur", blur)
+    window.removeEventListener("focus", focus)
+    focus()
+  }
+}
 
 export function resetLaunch() {
   access = crypto.randomUUID()
   sessionStorage.removeItem(handoff)
+  sessionStorage.removeItem(reload)
 }
 
 function context() {
   if (access) return access
   if (installed()) {
-    const saved = sessionStorage.getItem(handoff)
+    const navigation = performance.getEntriesByType("navigation")[0] as
+      | PerformanceNavigationTiming
+      | undefined
+    const saved = sessionStorage.getItem(navigation?.type === "reload" ? reload : handoff)
     sessionStorage.removeItem(handoff)
+    sessionStorage.removeItem(reload)
     if (saved) {
       const { path, id, until } = JSON.parse(saved)
-      const navigation = performance.getEntriesByType("navigation")[0] as
-        | PerformanceNavigationTiming
-        | undefined
-      if (navigation?.type === "navigate" && path === location.pathname && until > Date.now())
+      if (
+        (navigation?.type === "navigate" || navigation?.type === "reload") &&
+        path === location.pathname &&
+        until > Date.now()
+      )
         return (access = id as string)
     }
     return (access = crypto.randomUUID())
@@ -38,16 +59,24 @@ function context() {
   return (access = id)
 }
 
-export function continueTo(path: string) {
+function saveAccess(path: string, key: string) {
   if (installed())
     sessionStorage.setItem(
-      handoff,
+      key,
       JSON.stringify({
         path: new URL(path, location.origin).pathname,
         id: context(),
         until: Date.now() + 10000,
       }),
     )
+}
+
+export function continueTo(path: string) {
+  saveAccess(path, handoff)
+}
+
+export function prepareReload() {
+  saveAccess(location.pathname, reload)
 }
 
 export function navigate(event: MouseEvent) {

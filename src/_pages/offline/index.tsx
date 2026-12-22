@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useLocale, useTranslations } from "next-intl"
 import { Fingerprint } from "lucide-react"
 import { Providers } from "@/_app/providers"
-import { installed } from "@/shared/access"
+import { installed, protectPreview } from "@/shared/access"
 import { browserLocale } from "@/shared/locale"
 import { SessionContext } from "@/shared/session"
 import { Brand, Button, buttonVariants, Card } from "@/shared/ui"
@@ -166,6 +166,7 @@ export function OfflinePage() {
     setStatus(next)
   }
   const currentView = useEffectEvent(() => ({ reader, status }))
+  useEffect(protectPreview, [])
   useEffect(() => {
     let hiddenAt = 0
     let timer: number
