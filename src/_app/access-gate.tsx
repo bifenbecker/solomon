@@ -281,8 +281,9 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
     window.addEventListener(
       "pagehide",
       (event) => {
-        if (pwa && opened && !event.persisted) prepareReload()
+        const preserveAccess = pwa && opened
         hide(!event.persisted)
+        if (preserveAccess) prepareReload()
       },
       options,
     )
