@@ -277,3 +277,6 @@
     }
   }
 }
+html[data-concealed] body > :not([data-access]) {
+  display: none !important;
+}

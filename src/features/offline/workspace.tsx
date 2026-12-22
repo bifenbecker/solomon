@@ -8,7 +8,18 @@ import { useActor } from "@/shared/session"
 import { Button } from "@/shared/ui"
 import { translate } from "./locale"
 import { registerWorker } from "./installer"
-import { lock, messages, queue, refresh, unlock, unlocked, unsupported, useOffline } from "./model"
+import {
+  lock,
+  lockOffline,
+  messages,
+  provision,
+  queue,
+  refresh,
+  unlock,
+  unlocked,
+  unsupported,
+  useOffline,
+} from "./model"
 import { clearOffline, clearOtherDevice, invalidate, ttl, watchVault } from "./storage"
 import { checkActor, type QueueEvent } from "./sync"
 
@@ -21,7 +32,7 @@ export function OfflineSync() {
   const actor = useActor()
   const t = useText()
   const cache = useQueryClient()
-  const { count, status, busy, checkedAt } = useOffline()
+  const { count, status, busy, checkedAt, protected: available } = useOffline()
   const notify = useEffectEvent((key: "dropped" | "failed" | "queueLocked" | "notSaved") =>
     toast.error(t(key)),
   )
@@ -75,6 +86,9 @@ export function OfflineSync() {
     }, failed)
 
     const unwatch = watchVault(reset, actor.deviceId)
+    const enroll = () => {
+      if (prepared) void provision(actor).catch(report)
+    }
     const sync = () => void refresh(actor).catch(report)
     let checking = false
     const verify = () => {
@@ -146,7 +160,8 @@ export function OfflineSync() {
     window.addEventListener("solomon:invalidate", onTopic)
     window.addEventListener("solomon:queue", send)
     window.addEventListener("solomon:messages", chat)
-    window.addEventListener("pagehide", lock)
+    window.addEventListener("solomon:offline-prf", enroll)
+    window.addEventListener("pagehide", lockOffline)
     return () => {
       active = false
       channel?.port1.close()
@@ -157,7 +172,8 @@ export function OfflineSync() {
       window.removeEventListener("solomon:invalidate", onTopic)
       window.removeEventListener("solomon:queue", send)
       window.removeEventListener("solomon:messages", chat)
-      window.removeEventListener("pagehide", lock)
+      window.removeEventListener("solomon:offline-prf", enroll)
+      window.removeEventListener("pagehide", lockOffline)
       unsubscribe()
       unwatch()
       lock()
@@ -174,6 +190,8 @@ export function OfflineSync() {
     return () => window.clearTimeout(id)
   }, [actor, checkedAt])
   const legacy = status === "legacy"
+  if ((status === "ready" && !available && !count) || status === "unsupported")
+    return <output className="mb-4 block text-sm text-muted-foreground">{t("unsupported")}</output>
   if (!count && !legacy && status !== "failed" && status !== "unprepared") return null
   const error = (reason: unknown) => {
     const code = reason instanceof Error ? reason.message : ""
@@ -192,6 +210,7 @@ export function OfflineSync() {
   return (
     <aside className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning bg-card px-4 py-2 text-sm">
       <output className="min-w-0 flex-1 basis-60">
+        {status === "ready" && !available && t("unsupported")}
         {status !== "ready" && t(status)}
         {count > 0 && <> {t("pending", { count })}</>}
       </output>

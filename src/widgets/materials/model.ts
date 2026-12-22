@@ -62,11 +62,13 @@ export async function decrypt(item: Item, scope: Scope) {
 async function encryptedFile(item: Material, signal?: AbortSignal) {
   const params = new URLSearchParams({ caseId: item.caseId, id: item.id })
   const response = await fetch(`${base}/file?${params}`, {
+    headers: accessHeaders(),
     mode: "same-origin",
     cache: "no-store",
     redirect: "error",
     signal,
   })
+  if (response.status === 423) locked()
   if (!response.ok) throw new Error("unavailable")
   return new Uint8Array(await response.arrayBuffer())
 }
@@ -169,3 +171,4 @@ export async function share(
     signal,
   )
 }
+import { accessHeaders, locked } from "@/shared/access"

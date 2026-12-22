@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import type { Actor } from "@/shared/session"
+import { currentGrant, forgetGrant } from "./prf"
 import {
   clearOffline,
   invalidate,
@@ -15,6 +16,7 @@ import { checkActor, replay, snapshot, type Approval, type QueueEvent } from "./
 type State = {
   status: "loading" | "unsupported" | "unprepared" | "legacy" | "locked" | "ready" | "changed" | "failed"
   busy: boolean
+  protected: boolean
   checkedAt: number
   count: number
 }
@@ -22,13 +24,12 @@ type Session = {
   parsePending: typeof import("./pending").parsePending
   data: Snapshot
   edits: Map<string, { text?: string }>
-  save: (snapshot: Snapshot, active: () => boolean) => Promise<void>
-  suspend: (active: () => boolean) => Promise<void>
+  vault: Awaited<ReturnType<typeof import("./vault").openOnline>>
   refreshPending?: boolean
   verify?: boolean
 }
 
-const initial: State = { status: "loading", busy: false, checkedAt: 0, count: 0 }
+const initial: State = { status: "loading", busy: false, protected: false, checkedAt: 0, count: 0 }
 const listeners = new Set<() => void>()
 let state = initial
 let session: Session | undefined
@@ -63,6 +64,29 @@ export function lock() {
   update({ ...initial, status: "locked" })
 }
 
+export function lockOffline() {
+  forgetGrant()
+  lock()
+}
+
+export async function passkeyRemoved(actor: Actor) {
+  await serial
+  const prepared = !!session
+  await invalidate(actor.deviceId)
+  if (prepared) {
+    lockOffline()
+    await unlock(actor)
+  }
+}
+
+export async function provision(actor: Actor) {
+  const task = generation
+  await serial
+  if (task !== generation || !currentGrant(actor.deviceId)) return
+  lock()
+  await unlock(actor)
+}
+
 export function unsupported(status: "unsupported" | "unprepared" = "unsupported") {
   lock()
   update({ status })
@@ -87,7 +111,7 @@ function enqueue(work: (current: Session) => Promise<void>) {
 
 async function save(current: Session, data: Snapshot) {
   if (!active(current)) throw new Error("locked")
-  await current.save(data, () => active(current))
+  await current.vault.save(data, () => active(current))
   if (current !== session) return
   current.data = data
   window.clearTimeout(timer)
@@ -117,27 +141,28 @@ export async function unlock(actor: Actor, mode: "auto" | "peer" | "migrate" = "
       update({ status: "legacy", busy: false })
       return
     }
-    if ((!row || mode === "migrate") && !navigator.onLine) throw new Error("offline")
-    const [{ openVault }, { parsePending }] = await Promise.all([import("./vault"), import("./pending")])
+    if (!navigator.onLine) throw new Error("offline")
+    const [{ openOnline }, { parsePending }] = await Promise.all([
+      import("./vault"),
+      import("./pending"),
+    ])
     if (task !== generation) return
-    const vault = await openVault(row, mode === "migrate")
+    const grant = currentGrant(actor.deviceId)
+    const vault = await openOnline(actor, row, () => task === generation, mode === "peer")
     if (task !== generation) return
     const old = vault.data
-    if (old && (old.deviceId !== actor.deviceId || old.userId !== actor.id)) {
-      await clearOffline(actor.deviceId)
-      return
-    }
-    const local = mode === "peer" || (mode !== "migrate" && !navigator.onLine)
+    const local = mode === "peer" && !grant && row && "protection" in row
     if (local && (!old || row?.stale || !valid(old.checkedAt))) throw new Error("expired")
     const data = local && old ? old : await snapshot(actor, old, row?.stale)
     if (task !== generation) return
-    session = { data, edits: new Map(), save: vault.save, suspend: vault.suspend, parsePending }
+    session = { data, edits: new Map(), vault, parsePending }
     if (local) {
       timer = window.setTimeout(lock, data.checkedAt + ttl - Date.now())
       update({ count: data.queue.length, checkedAt: data.checkedAt })
     } else await save(session, data)
     if (task !== generation) return
-    update({ status: "ready", busy: false })
+    if (grant && currentGrant(actor.deviceId) === grant) forgetGrant()
+    update({ status: "ready", busy: false, protected: vault.protected })
   } catch (error) {
     if (task === generation) {
       session = undefined
@@ -177,7 +202,11 @@ export async function refresh(
   try {
     await enqueue(async (current) => {
       if (!replayOnly) {
-        if (verify) await current.suspend(() => active(current))
+        if (verify) await current.vault.suspend(() => active(current))
+        if (await current.vault.reconcile(current.data, () => active(current))) {
+          if (!active(current)) throw new Error("locked")
+          update({ protected: false })
+        }
         const data = await snapshot(actor, current.data)
         await save(current, data)
         checked = true
@@ -223,7 +252,11 @@ export function unlocked() {
 }
 
 export function useOfflineReady() {
-  return useSyncExternalStore(subscribe, unlocked, () => false)
+  return useSyncExternalStore(
+    subscribe,
+    () => state.protected && unlocked(),
+    () => false,
+  )
 }
 
 export function useDraft(actor: Actor, caseId: string, clientId?: string) {

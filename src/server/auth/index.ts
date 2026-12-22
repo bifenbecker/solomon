@@ -3,6 +3,7 @@ import { passkey } from "@better-auth/passkey"
 import { betterAuth } from "better-auth"
 import { getAuthSecret, getConfig } from "../config.ts"
 import { getPool, query } from "../db.ts"
+import { grantAccess } from "../grants.ts"
 import { limit } from "./limits.ts"
 
 function createAuth() {
@@ -41,7 +42,14 @@ function createAuth() {
           async after(session, ctx) {
             if (!ctx?.headers) return
             const { getDevice } = await import("../devices/index.ts")
-            await getDevice(ctx.headers, session.userId, session.id)
+            const deviceId = await getDevice(ctx.headers, session.userId, session.id)
+            await grantAccess(ctx.headers, session.id, deviceId)
+            if (ctx.path === "/sign-up/email" || ctx.path === "/sign-in/email")
+              await query(
+                `UPDATE "session" SET first_key_until=now()+interval '5 minutes'
+                 WHERE id=$1 AND "userId"=$2 AND NOT EXISTS (SELECT FROM passkey WHERE "userId"=$2)`,
+                [session.id, session.userId],
+              )
           },
         },
       },
@@ -54,8 +62,10 @@ function createAuth() {
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
         registration: {
           afterVerification({ context, ctx }) {
-            if (!context || context !== ctx.context.session?.session.id)
-              throw new Error("session_changed")
+            const id = ctx.context.session?.session.id
+            if (id && context === `first:${id}`) return { name: "solomon:first" }
+            if (id && context === `backup:${id}`) return { name: "solomon:backup" }
+            throw new Error("session_changed")
           },
         },
       }),
@@ -82,13 +92,20 @@ export async function getSessionId(headers: Headers): Promise<string | null> {
   return (await getAuth().api.getSession({ headers }))?.session.id ?? null
 }
 
-export async function verifyConfirmation(headers: Headers, password: string, purpose: string) {
+export async function verifyConfirmation(
+  headers: Headers,
+  password: string,
+  purpose: string,
+  requireKey = false,
+) {
   const auth = getAuth()
   const current = await auth.api.getSession({ headers })
   if (!current || !password || password.length > 128) return false
   await limit(`confirm:${current.user.id}`, 12)
-  const keys = await query('SELECT 1 FROM passkey WHERE "userId"=$1 LIMIT 1', [current.user.id])
-  if (keys.length) {
+  if (
+    requireKey ||
+    (await query('SELECT 1 FROM passkey WHERE "userId"=$1 LIMIT 1', [current.user.id])).length
+  ) {
     const consumed = await query(
       `DELETE FROM auth_confirmations WHERE id=$1 AND session_id=$2 AND purpose=$3
        AND expires_at > now() RETURNING id`,

@@ -1,3 +1,5 @@
+import { accessHeaders, locked } from "./access"
+
 export class ApiProblem extends Error {
   constructor(
     readonly code: string,
@@ -18,6 +20,7 @@ export async function api(path: string, init?: RequestInit): Promise<unknown> {
   if (!path.startsWith("/api/")) throw new Error("invalid_path")
   const res = await fetch(path, {
     ...init,
+    headers: accessHeaders(init?.headers),
     credentials: "same-origin",
     mode: "same-origin",
     referrerPolicy: "strict-origin",
@@ -29,6 +32,7 @@ export async function api(path: string, init?: RequestInit): Promise<unknown> {
     const problem = data && typeof data === "object" ? (data as Record<string, unknown>) : {}
     const key = problem.code ?? problem.error
     const code = typeof key === "string" ? key : "request_failed"
+    if (res.status === 423 && path !== "/api/access") locked()
     if (res.status === 401 || code === "device_required")
       window.dispatchEvent(new CustomEvent("solomon:expired"))
     throw new ApiProblem(

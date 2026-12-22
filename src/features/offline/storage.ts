@@ -59,13 +59,24 @@ export function withDraft(data: Snapshot, caseId: string, clientId: string | und
   return { ...data, cards: data.cards.map((item) => (item === card ? { ...card, dialogs } : item)) }
 }
 
+export type Protection = {
+  seed: Uint8Array<ArrayBuffer>
+  prf?: {
+    id: ArrayBuffer
+    passkeys: string[]
+    input: Uint8Array<ArrayBuffer>
+    wrapped: ArrayBuffer
+    iv: Uint8Array<ArrayBuffer>
+  }
+}
+
 export type Envelope = {
   deviceId: string
   salt: Uint8Array<ArrayBuffer>
   ciphertext: Uint8Array
   revision: string
   stale: boolean
-} & ({ key: CryptoKey } | { credentialId: ArrayBuffer })
+} & ({ key: CryptoKey } | { credentialId: ArrayBuffer } | { protection: Protection; checkedAt: number })
 
 interface OfflineDB extends DBSchema {
   vault: { key: string; value: Envelope }

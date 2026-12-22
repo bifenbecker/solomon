@@ -1,17 +1,21 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { usePathname, useSearchParams } from "next/navigation"
 import { useLocale, useTranslations } from "next-intl"
 import { Fingerprint } from "lucide-react"
 import { Providers } from "@/_app/providers"
+import { installed } from "@/shared/access"
 import { browserLocale } from "@/shared/locale"
 import { SessionContext } from "@/shared/session"
 import { Brand, Button, buttonVariants, Card } from "@/shared/ui"
 import { Shell } from "@/widgets/shell"
 import { offlineSection } from "@/features/offline/section"
 import {
+  availability,
   connected,
+  dateTime,
   load,
   readSnapshot,
   translate,
@@ -25,7 +29,16 @@ import { CalendarPage } from "../calendar"
 import { OfflineCases } from "./cases"
 import { OfflineChats, type Draft } from "./chats"
 
-type Status = "loading" | "reconnecting" | "locked" | "working" | "expired" | "error" | "off" | "online"
+type Status =
+  | "loading"
+  | "reconnecting"
+  | "locked"
+  | "working"
+  | "expired"
+  | "error"
+  | "off"
+  | "online"
+  | "unsupported"
 
 const reconnectDelays = [1000, 2500]
 
@@ -138,10 +151,11 @@ export function OfflinePage() {
   const t = translate(locale)
   const [status, setStatus] = useState<Status>("loading")
   const [reader, setReader] = useState<Reader>()
-  const [legacy, setLegacy] = useState(false)
+  const [expires, setExpires] = useState<number>()
   const data = reader?.data
   const attempt = useRef(0)
   const retryTimer = useRef<number | undefined>(undefined)
+  const idleUntil = useRef(0)
   function cancel() {
     attempt.current++
     window.clearTimeout(retryTimer.current)
@@ -151,7 +165,11 @@ export function OfflinePage() {
     setReader(undefined)
     setStatus(next)
   }
+  const currentView = useEffectEvent(() => ({ reader, status }))
   useEffect(() => {
+    let hiddenAt = 0
+    let timer: number
+    const pwa = installed()
     const check = (reconnected = false, retry = 0) => {
       const current = ++attempt.current
       void connected(reconnected)
@@ -173,9 +191,8 @@ export function OfflinePage() {
             else location.reload()
             return
           }
-          setLegacy(!!row && "credentialId" in row)
-          if (!reachable && row && !row.stale && "key" in row) await unlock()
-          else setStatus(!row ? "off" : reachable ? "online" : row.stale ? "expired" : "locked")
+          setExpires(row && "checkedAt" in row ? row.checkedAt + ttl : undefined)
+          setStatus(reachable ? "online" : availability(row))
         })
         .catch(() => {
           if (current === attempt.current) lock("error")
@@ -189,10 +206,36 @@ export function OfflinePage() {
       lock("reconnecting")
       check(true)
     }
-    const hide = () => lock("loading")
-    const visibility = () => (document.hidden ? hide() : reset())
+    const hide = () => {
+      if (hiddenAt) return
+      hiddenAt = Date.now()
+      document.body.style.visibility = "hidden"
+      if (pwa && (currentView().reader || currentView().status === "working"))
+        timer = window.setTimeout(() => lock(), 60000)
+    }
+    const visibility = async () => {
+      if (document.hidden) return hide()
+      if (!hiddenAt) return
+      const since = hiddenAt
+      const { reader: saved, status } = currentView()
+      const row = saved && (await load().catch(() => undefined))
+      if (document.hidden || since !== hiddenAt) return
+      window.clearTimeout(timer)
+      const now = Date.now()
+      const elapsed = pwa && (now < hiddenAt || now - hiddenAt >= 60000)
+      const resume =
+        saved &&
+        saved.matches(row) &&
+        !navigator.onLine &&
+        valid(saved.data.checkedAt) &&
+        now < idleUntil.current &&
+        !elapsed
+      hiddenAt = 0
+      if (!resume && (saved || status !== "working" || elapsed)) flushSync(reset)
+      document.body.style.visibility = ""
+    }
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) reset()
+      if (event.persisted) visibility()
     }
     const unwatch =
       "BroadcastChannel" in window
@@ -209,6 +252,9 @@ export function OfflinePage() {
     window.addEventListener("offline", reset)
     return () => {
       cancel()
+      window.clearTimeout(timer)
+      hiddenAt = 0
+      document.body.style.visibility = ""
       unwatch?.()
       document.removeEventListener("visibilitychange", visibility)
       window.removeEventListener("pageshow", restore)
@@ -218,10 +264,29 @@ export function OfflinePage() {
     }
   }, [])
   useEffect(() => {
-    if (!data) return
-    const timer = window.setTimeout(() => lock("expired"), data.checkedAt + ttl - Date.now())
+    const deadline = data ? data.checkedAt + ttl : expires
+    if (!deadline || (!data && status !== "locked" && status !== "error")) return
+    const timer = window.setTimeout(() => lock("expired"), deadline - Date.now())
     return () => window.clearTimeout(timer)
-  }, [data])
+  }, [data, expires, status])
+  useEffect(() => {
+    if (!reader) return
+    let timer: number
+    const activity = (event?: Event) => {
+      if (event && (!event.isTrusted || document.hidden)) return
+      if (event && Date.now() >= idleUntil.current) return lock()
+      window.clearTimeout(timer)
+      idleUntil.current = Date.now() + 15 * 60 * 1000
+      timer = window.setTimeout(() => lock(), 15 * 60 * 1000)
+    }
+    activity()
+    const events = ["pointerdown", "keydown", "wheel", "touchmove"]
+    for (const event of events) window.addEventListener(event, activity)
+    return () => {
+      window.clearTimeout(timer)
+      for (const event of events) window.removeEventListener(event, activity)
+    }
+  }, [reader])
   async function unlock() {
     const current = ++attempt.current
     setStatus("working")
@@ -233,7 +298,11 @@ export function OfflinePage() {
     } catch (error) {
       if (current !== attempt.current) return
       const code = error instanceof Error ? error.message : ""
-      lock(code === "expired" || code === "off" || code === "online" ? code : "error")
+      lock(
+        code === "expired" || code === "off" || code === "online" || code === "unsupported"
+          ? code
+          : "error",
+      )
     }
   }
   if (reader) {
@@ -251,11 +320,14 @@ export function OfflinePage() {
       <Brand />
       <Card className="space-y-4">
         <output className="block">{t(status)}</output>
+        {expires && (status === "locked" || status === "error") && (
+          <p>{t("until", { date: dateTime(locale, expires) })}</p>
+        )}
         <div className="flex flex-wrap gap-2">
           {(status === "locked" || status === "error") && (
-            <Button onClick={legacy ? unlock : () => location.reload()}>
-              {legacy && <Fingerprint aria-hidden="true" />}
-              {t(legacy ? "unlock" : "retry")}
+            <Button onClick={unlock}>
+              <Fingerprint aria-hidden="true" />
+              {t("unlock")}
             </Button>
           )}
           {status !== "loading" && status !== "working" && status !== "reconnecting" && (
