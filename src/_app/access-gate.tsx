@@ -314,7 +314,7 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
       {screen !== "open" && (
         <main
           data-access
-          className="fixed inset-0 z-[9999] grid place-items-center overflow-auto bg-background px-3 py-8"
+          className={`fixed inset-0 z-[9999] grid place-items-center overflow-auto px-3 py-8 ${screen === "checking" ? "" : "bg-background"}`}
         >
           {screen === "checking" ? (
             <CabinetLoader />
