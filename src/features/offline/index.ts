@@ -1,5 +1,6 @@
 "use client"
 
 export { OfflineSync } from "./workspace"
-export { useDraft } from "./model"
+export { lockOffline, useDraft } from "./model"
+export { acceptOfflinePrf, offlinePrfInput } from "./prf"
 export { clearOffline } from "./storage"

@@ -65,7 +65,7 @@ const attestation = credential.extend({
       .optional(),
   }),
 })
-const purpose = z.enum(["add-key", "remove-key", "change-password", "device", "mcp-grant"])
+const purpose = z.enum(["add-key", "remove-key", "change-password", "device", "mcp-grant", "unlock"])
 const confirmation = z.strictObject({ password: z.string().min(1).max(128) })
 
 function success(result: Response, error: string) {
@@ -148,8 +148,8 @@ export async function confirmWithKey(headers: Headers, data: unknown) {
 }
 
 export async function passkeys(userId: string) {
-  return query<{ id: string; name: string; createdAt: Date }>(
-    'SELECT id,name,"createdAt" FROM passkey WHERE "userId"=$1 ORDER BY "createdAt"',
+  return query<{ id: string; credentialId: string; name: string | null; createdAt: Date }>(
+    `SELECT id,"credentialID" AS "credentialId",nullif(name,'Solomon ' || id) AS name,"createdAt" FROM passkey WHERE "userId"=$1 ORDER BY "createdAt"`,
     [userId],
   )
 }
@@ -163,23 +163,39 @@ export async function manage(
   const sessionId = await getSessionId(headers)
   if (!sessionId) throw new HttpError(401, "unauthorized")
   if (action === "save-key") {
-    const body = z.strictObject({ name, response: attestation }).parse(data)
-    const result = await getAuth().api.verifyPasskeyRegistration({ headers, body, asResponse: true })
+    const { response } = z.strictObject({ name: name.optional(), response: attestation }).parse(data)
+    const result = await getAuth().api.verifyPasskeyRegistration({
+      headers,
+      body: { response },
+      asResponse: true,
+    })
     if (!result.ok && (await passkeys(user.id)).length >= 10) throw new HttpError(409, "key_limit")
     return success(result, "invalid_passkey")
   }
   if (action !== "add-key" && action !== "remove-key" && action !== "change-password") {
     throw new HttpError(404, "not_found")
   }
-  const { password: proof } = confirmation.strip().parse(data)
-  if (!(await verifyConfirmation(headers, proof, action)))
-    throw new HttpError(400, "confirmation_failed")
   if (action === "add-key") {
-    if ((await passkeys(user.id)).length >= 10) throw new HttpError(409, "key_limit")
+    const { password } = confirmation.partial().parse(data)
+    const count = (await passkeys(user.id)).length
+    if (count >= 10) throw new HttpError(409, "key_limit")
+    if (password) {
+      if (!(await verifyConfirmation(headers, password, action, count > 0)))
+        throw new HttpError(400, "confirmation_failed")
+    } else {
+      if (count) throw new HttpError(400, "confirmation_failed")
+      const grant = await query(
+        `UPDATE "session" SET first_key_until=NULL
+         WHERE id=$1 AND "userId"=$2 AND first_key_until>now() AND "expiresAt">now()
+         AND NOT EXISTS (SELECT FROM passkey WHERE "userId"=$2) RETURNING id`,
+        [sessionId, user.id],
+      )
+      if (!grant.length) throw new HttpError(400, "confirmation_failed")
+    }
     const { headers: responseHeaders, response } =
       await getAuth().api.generatePasskeyRegistrationOptions({
         headers,
-        query: { context: sessionId, name: user.name },
+        query: { context: `${count ? "backup" : "first"}:${sessionId}`, name: user.name },
         returnHeaders: true,
       })
     return Response.json(
@@ -187,6 +203,9 @@ export async function manage(
       { headers: responseHeaders },
     )
   }
+  const { password: proof } = confirmation.strip().parse(data)
+  if (!(await verifyConfirmation(headers, proof, action)))
+    throw new HttpError(400, "confirmation_failed")
   if (action === "remove-key") {
     const { id } = confirmation.extend({ id: z.string().min(1).max(128) }).parse(data)
     const removed = await query('DELETE FROM passkey WHERE "userId"=$1 AND id=$2 RETURNING id', [

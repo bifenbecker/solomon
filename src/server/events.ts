@@ -102,6 +102,7 @@ export function stream(request: Request, actor: Actor) {
           if (topics.size) write(`data: ${JSON.stringify([...topics])}\n\n`)
           else write(": live\n\n")
         } catch (error) {
+          if (error instanceof HttpError && error.status === 423) write("event: locked\ndata: {}\n\n")
           if (error instanceof HttpError && [401, 403].includes(error.status))
             write("event: expired\ndata: {}\n\n")
           stop()

@@ -2,10 +2,13 @@
 
 import { useState, type FormEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Fingerprint, KeyRound, Plus, Trash2 } from "lucide-react"
+import { Fingerprint, KeyRound, Plus } from "lucide-react"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 import { api, post, problemDetail } from "@/shared/api"
+import { useActor } from "@/shared/session"
+import { translate } from "@/features/offline/locale"
+import { passkeyRemoved, useOffline } from "@/features/offline/model"
 import {
   Button,
   Card,
@@ -17,22 +20,22 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
-  FieldDescription,
   FieldError,
-  Input,
   Label,
   Skeleton,
 } from "@/shared/ui"
 import { addKey, authenticate, type Change } from "./passkey"
 import { PasswordInput } from "./password"
+import { useFirstKey } from "./onboarding"
 
 export { confirmDeviceChange } from "./passkey"
 export { AuthForm } from "./form"
 
-type Key = { id: string; name: string; createdAt: string }
+type Key = { id: string; name: string | null; createdAt: string }
 type Selection = { action: "remove-key"; key: Key } | { action: "add-key" | "change-password" }
 
 export function AuthSettings() {
+  const actor = useActor()
   const t = useTranslations("auth")
   const locale = useLocale()
   const cache = useQueryClient()
@@ -41,33 +44,47 @@ export function AuthSettings() {
     queryFn: () => api<Key[]>("/api/auth/passkeys"),
   })
   const [selection, setSelection] = useState<Selection | null>(null)
-  const [invalidName, setInvalidName] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const first = useFirstKey(() => choose(null))
+  const busy = saving || first.busy
+  const { protected: offline } = useOffline()
   const [error, setError] = useState("")
   const hasKeys = !!keys.data?.length
   const labels: Record<Change, string> = {
     "add-key": t(hasKeys ? "backupKey" : "addKey"),
-    "remove-key": t("removeKey"),
+    "remove-key": t(keys.data?.length === 1 ? "disableKey" : "removeKey"),
     "change-password": t("changePassword"),
   }
   function choose(next: Selection | null) {
     setError("")
-    setInvalidName(false)
+    first.reset()
     setSelection(next)
+  }
+  function keyLabel(key: Key) {
+    const date = new Date(key.createdAt).toLocaleString(locale, {
+      dateStyle: "medium",
+      timeStyle: "medium",
+    })
+    return [key.name, t("keyDate", { date })].filter(Boolean).join(" · ")
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selection || busy) return
     const fields = new FormData(event.currentTarget)
-    setBusy(true)
+    if (selection.action === "add-key" && !hasKeys) {
+      await first.enable(String(fields.get("password")))
+      return
+    }
+    setSaving(true)
     setError("")
     try {
       const { action } = selection
       const password = hasKeys ? await authenticate(action) : String(fields.get("password"))
-      if (action === "add-key") await addKey(password, String(fields.get("name")).trim())
-      else if (selection.action === "remove-key")
+      if (action === "add-key") await addKey(password)
+      else if (selection.action === "remove-key") {
         await post("/api/auth/remove-key", { password, id: selection.key.id })
-      else
+        await passkeyRemoved(actor).catch(() => toast.error(translate(locale)("failed")))
+      } else
         await post("/api/auth/change-password", { password, nextPassword: fields.get("nextPassword") })
       choose(null)
       toast.success(
@@ -83,13 +100,16 @@ export function AuthSettings() {
       setError(message)
       toast.error(message)
     } finally {
-      setBusy(false)
+      setSaving(false)
     }
   }
   return (
     <Card className="space-y-4">
       <div className="space-y-1">
-        <h2>{t("keyTitle")}</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2>{t("keyTitle")}</h2>
+          {keys.isSuccess && <span>{t(hasKeys ? "on" : "off")}</span>}
+        </div>
         <p className="text-sm text-muted-foreground">{t("keyHelp")}</p>
       </div>
       {keys.isPending ? (
@@ -103,46 +123,68 @@ export function AuthSettings() {
         </div>
       ) : (
         <>
-          {hasKeys ? (
+          {keys.data.length > 1 && (
             <ul className="divide-y border-y">
               {keys.data.map((key) => (
                 <li key={key.id} className="flex items-center gap-3 py-2">
                   <Fingerprint className="size-5 shrink-0 text-primary" aria-hidden="true" />
                   <div className="min-w-0 flex-1 wrap-anywhere">
-                    <p className="font-medium">{key.name}</p>
-                    <time className="text-sm text-muted-foreground" dateTime={key.createdAt}>
-                      {new Date(key.createdAt).toLocaleDateString(locale, { dateStyle: "medium" })}
+                    <time className="text-sm" dateTime={key.createdAt}>
+                      {keyLabel(key)}
                     </time>
                   </div>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    aria-label={`${t("removeKey")}: ${key.name}`}
+                    aria-label={`${t("removeKey")}: ${keyLabel(key)}`}
                     onClick={() => choose({ action: "remove-key", key })}
                   >
-                    <Trash2 className="text-destructive" aria-hidden="true" />
+                    {t("removeKey")}
                   </Button>
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="text-sm">{t("noKeys")}</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => choose({ action: "add-key" })}>
+            {keys.data.length === 1 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => choose({ action: "remove-key", key: keys.data[0] })}
+              >
+                {t("disableKey")}
+              </Button>
+            )}
+            <Button
+              type="button"
+              disabled={busy}
+              variant="outline"
+              onClick={async () => {
+                choose({ action: "add-key" })
+                if (!hasKeys) await first.enable()
+              }}
+            >
               <Plus aria-hidden="true" />
               {labels["add-key"]}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => choose({ action: "change-password" })}>
+            <Button
+              type="button"
+              disabled={busy}
+              variant="ghost"
+              onClick={() => choose({ action: "change-password" })}
+            >
               <KeyRound aria-hidden="true" />
               {t("changePassword")}
             </Button>
           </div>
+          <div className="flex items-center justify-between gap-2 border-t pt-3 text-sm">
+            <span>{t("offlineTitle")}</span>
+            <span>{t(offline ? "available" : "unavailableOffline")}</span>
+          </div>
         </>
       )}
       <Dialog
-        open={!!selection}
+        open={!!selection && (selection.action !== "add-key" || hasKeys || first.needsPassword)}
         onOpenChange={(open) => {
           if (!open && !busy) choose(null)
         }}
@@ -153,34 +195,17 @@ export function AuthSettings() {
               <DialogTitle>{labels[selection.action]}</DialogTitle>
               <DialogDescription>
                 {selection.action === "remove-key"
-                  ? t("removeHelp", { name: selection.key.name })
-                  : t(selection.action === "change-password" ? "changeHelp" : "addHelp")}
+                  ? t("removeHelp", { name: keyLabel(selection.key) })
+                  : t(
+                      selection.action === "change-password"
+                        ? "changeHelp"
+                        : hasKeys
+                          ? "backupKeyHelp"
+                          : "addHelp",
+                    )}
               </DialogDescription>
             </DialogHeader>
             <form method="post" className="space-y-4" onSubmit={submit}>
-              {selection.action === "add-key" && (
-                <Field>
-                  <Label htmlFor="key-name">{t("keyName")}</Label>
-                  <Input
-                    required
-                    pattern=".*\S.*"
-                    id="key-name"
-                    name="name"
-                    autoComplete="off"
-                    maxLength={64}
-                    placeholder={t("keyExample")}
-                    onChange={(event) => setInvalidName(!event.currentTarget.validity.valid)}
-                    aria-invalid={invalidName}
-                    aria-describedby={
-                      invalidName ? "key-name-error" : hasKeys ? "backup-key-help" : undefined
-                    }
-                  />
-                  <FieldError id="key-name-error">{invalidName && t("required")}</FieldError>
-                  {hasKeys && (
-                    <FieldDescription id="backup-key-help">{t("backupKeyHelp")}</FieldDescription>
-                  )}
-                </Field>
-              )}
               {!hasKeys && (
                 <Field>
                   <Label htmlFor="current-password">{t("currentPassword")}</Label>
@@ -199,8 +224,10 @@ export function AuthSettings() {
                   />
                 </Field>
               )}
-              {hasKeys && <p className="text-sm text-muted-foreground">{t("verifyKey")}</p>}
-              <FieldError>{error}</FieldError>
+              {hasKeys && selection.action !== "add-key" && (
+                <p className="text-sm text-muted-foreground">{t("verifyKey")}</p>
+              )}
+              <FieldError>{first.needsPassword ? first.error : error}</FieldError>
               <DialogFooter>
                 <DialogClose disabled={busy} render={<Button variant="outline" />}>
                   {t("cancel")}

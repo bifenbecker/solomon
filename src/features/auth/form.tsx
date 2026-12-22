@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { useController, useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { api, ApiProblem, post } from "@/shared/api"
+import { continueTo } from "@/shared/access"
 import { readSession, writeSession, type SessionState } from "@/shared/session"
 import { AppToaster } from "@/shared/ui/app-toaster"
 import { Button, buttonVariants } from "@/shared/ui/button"
@@ -74,7 +75,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
   }
   async function enter(created: boolean) {
     const session = await api<SessionState>("/api/me")
-    if (session.status === "guest") {
+    if (session.status === "guest" || session.status === "locked") {
       setOfferLogin(registering)
       report("cookies")
       return
@@ -92,6 +93,7 @@ export function AuthForm({ registering, invited }: { registering: boolean; invit
             : "/cases"
     setDestination(next)
     toast.success(t(created ? "created" : "signedIn"), { id: "auth" })
+    continueTo(next)
     window.location.replace(next)
   }
   async function submit(values: Fields, create: boolean) {

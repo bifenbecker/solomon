@@ -1,6 +1,7 @@
 import { body, publicRoute } from "@/server/http.ts"
 import { HttpError } from "@/server/errors.ts"
-import { currentActor, requireActor } from "@/server/session.ts"
+import { currentActor, requireAccess, requireActor } from "@/server/session.ts"
+import { accessContext } from "@/server/grants.ts"
 import { limitRequest } from "@/server/auth/limits.ts"
 import {
   confirmWithKey,
@@ -45,6 +46,8 @@ export const POST = publicRoute(async (req, { action }) => {
   }
   if (headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new HttpError(415, "invalid_input")
+  if (["login", "register", "login-key"].includes(action) && !accessContext(headers))
+    throw new HttpError(400, "invalid_input")
   const data = await body(req, 65536)
   switch (action) {
     case "login":
@@ -56,6 +59,7 @@ export const POST = publicRoute(async (req, { action }) => {
     case "login-key":
       return loginWithKey(headers, data)
     case "confirm":
+      await requireAccess(headers)
       return confirmWithKey(headers, data)
     case "add-key":
     case "save-key":

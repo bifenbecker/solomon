@@ -1,26 +1,39 @@
 "use client"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
 import { useQueryClient } from "@tanstack/react-query"
-import { readSession, writeSession, SessionContext, type Actor } from "@/shared/session"
+import {
+  AccountName,
+  readSession,
+  writeSession,
+  SessionContext,
+  type Actor,
+  type SessionState,
+} from "@/shared/session"
 import { Shell } from "@/widgets/shell"
+import { continueTo, events, locked } from "@/shared/access"
+import { api } from "@/shared/api"
 import { toast } from "sonner"
 import { OfflineSync, clearOffline } from "@/features/offline"
 import { PushSync } from "@/features/push"
 import { invalidate } from "@/features/offline/storage"
+import { KeyOnboarding } from "@/features/auth/onboarding"
 
 export function Workspace({
-  actor: { id, deviceId, lawyer, name },
+  id,
+  deviceId,
+  lawyer,
   children,
-}: {
-  actor: Actor
+}: Omit<Actor, "name"> & {
   children: ReactNode
 }) {
+  const name = useContext(AccountName)
   const actor = useMemo(() => ({ id, deviceId, lawyer, name }), [id, deviceId, lawyer, name])
   const cache = useQueryClient()
   const t = useTranslations("common")
   const [disconnected, setDisconnected] = useState(false)
   const [offline, setOffline] = useState(false)
+  const [offerKey, setOfferKey] = useState(() => !!readSession("solomon-new-account"))
   useEffect(() => {
     const change = () => setOffline(!navigator.onLine)
     const navigate = (event: MouseEvent) => {
@@ -64,21 +77,15 @@ export function Workspace({
   }, [t])
   useEffect(() => {
     if (readSession("solomon-invite") && ["/", "/cases"].includes(location.pathname)) {
+      continueTo("/invite")
       location.replace("/invite")
       return
     }
-    if (readSession("solomon-new-account")) {
-      writeSession("solomon-new-account")
-      toast.info(t("keyHint"), {
-        duration: 12000,
-        action: { label: t("keyAction"), onClick: () => location.assign("/settings") },
-      })
-    }
-  }, [t])
+  }, [])
   useEffect(() => {
     let active = true
     let reconnect = false
-    const source = new EventSource("/api/events")
+    const source = events()
     function expire() {
       if (!active) return
       active = false
@@ -114,14 +121,11 @@ export function Workspace({
     source.onerror = () => {
       reconnect = true
       setDisconnected(true)
-      if (source.readyState === EventSource.CLOSED && navigator.onLine) {
-        void fetch("/api/me", { cache: "no-store" })
-          .then((res) => {
-            if (res.status === 401 || res.status === 403) expire()
-            else if (res.ok)
-              void res.json().then(({ actor }) => {
-                if (!actor) expire()
-              })
+      if (source.readyState === source.CLOSED && navigator.onLine) {
+        void api<SessionState>("/api/me")
+          .then((session) => {
+            if (session.status === "locked") locked()
+            else if (!session.actor) expire()
           })
           .catch(() => {})
       }
@@ -149,6 +153,14 @@ export function Workspace({
   }, [cache, actor.deviceId])
   return (
     <SessionContext value={actor}>
+      {offerKey && (
+        <KeyOnboarding
+          onClose={() => {
+            writeSession("solomon-new-account")
+            setOfferKey(false)
+          }}
+        />
+      )}
       <Shell>
         <OfflineSync />
         <PushSync />

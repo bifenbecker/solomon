@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useContext, useEffect, useState } from "react"
+import { AccountName } from "@/shared/session"
 import dynamic from "next/dynamic"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Copy, KeyRound, Laptop, LogOut, QrCode, ScanLine, ShieldCheck } from "lucide-react"
@@ -13,6 +14,7 @@ import { PasswordInput } from "@/features/auth/password"
 import { clearOffline } from "@/features/offline/storage"
 import { api, ApiProblem, post } from "@/shared/api"
 import type { DeviceInfo, DeviceState, Draft, Enrollment } from "@/shared/crypto"
+import { continueTo, events } from "@/shared/access"
 import { cn } from "@/shared/lib/utils"
 import { MobileNavigation } from "@/widgets/shell"
 import { useDeviceZone } from "../calendar/model"
@@ -81,7 +83,29 @@ function Fingerprints({ device }: { device: Pick<DeviceInfo, "fingerprint" | "si
 
 type Props = { initial: DeviceState; name: string; lawyer: boolean }
 
-export function DevicesPage(props: Props) {
+function enterWorkspace() {
+  continueTo("/")
+  location.replace("/")
+}
+
+export function DevicesPage({ userId, lawyer }: { lawyer: boolean; userId: string }) {
+  const name = useContext(AccountName)
+  const t = useTranslations("common")
+  const devices = useQuery({
+    queryKey: ["devices", userId],
+    queryFn: ({ signal }) => api<DeviceState>("/api/devices", { signal }),
+    refetchOnWindowFocus: false,
+  })
+  if (!devices.data || devices.data.userId !== userId)
+    return devices.isPending ? (
+      <output>{t("loading")}</output>
+    ) : (
+      <Button onClick={() => location.reload()}>{t("retry")}</Button>
+    )
+  return <DeviceSession name={name} lawyer={lawyer} initial={devices.data} />
+}
+
+function DeviceSession(props: Props) {
   const t = useTranslations("devices")
   const cache = useQueryClient()
   const [expired, setExpired] = useState(false)
@@ -170,14 +194,14 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
       : undefined
   useEffect(() => {
     if (!trusted) return
-    const source = new EventSource("/api/events")
+    const source = events()
     source.onopen = () => void refetch()
     source.onmessage = ({ data }) => {
       if (JSON.parse(data).includes("devices")) void refetch()
     }
     source.addEventListener("expired", () => window.dispatchEvent(new CustomEvent("solomon:expired")))
     source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED && navigator.onLine) void refetch()
+      if (source.readyState === source.CLOSED && navigator.onLine) void refetch()
     }
     return () => source.close()
   }, [trusted, refetch])
@@ -278,7 +302,7 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
       const pending = await crypto.begin(initial.userId, deviceName(t("defaultLabel")))
       if (mode === "first") {
         await crypto.initialize(pending, recoveryCode)
-        location.replace("/")
+        enterWorkspace()
         return
       }
       setDraft(pending)
@@ -320,12 +344,12 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
     else if (action.kind === "recoverAndRevoke") {
       if (!draft || replacement?.id !== action.device.id) throw new Error("expired")
       await (await import("@/shared/crypto")).recover(draft, code, { id: action.device.id, password })
-      location.replace("/")
+      enterWorkspace()
       return
     } else if (action.kind === "replace") {
       if (!draft || (!strict && !saved)) throw new Error("expired")
       await (await import("@/shared/crypto")).initialize(draft, recoveryCode, password)
-      location.replace("/")
+      enterWorkspace()
       return
     } else
       await post("/api/devices", {
@@ -439,7 +463,7 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
                   onClick={() =>
                     run(async () => {
                       await (await import("@/shared/crypto")).checkVault(enrollment.id)
-                      location.replace("/")
+                      enterWorkspace()
                     })
                   }
                 >
@@ -606,7 +630,7 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
                   }
                   void run(async () => {
                     await (await import("@/shared/crypto")).recover(draft, code)
-                    location.replace("/")
+                    enterWorkspace()
                   })
                 }}
               >
@@ -636,7 +660,7 @@ function DeviceFlow({ initial, name, lawyer }: Props) {
                 onClick={() =>
                   run(async () => {
                     await (await import("@/shared/crypto")).pair(draft, strict)
-                    location.replace("/")
+                    enterWorkspace()
                   })
                 }
               >

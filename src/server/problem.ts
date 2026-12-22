@@ -29,6 +29,7 @@ function messages(ru: boolean) {
     key_limit: auth.keyLimit,
     change_failed: auth.changeFailed,
     confirmation_failed: devices.reauth,
+    locked: ru ? "Приложение заблокировано." : "Застосунок заблоковано.",
     rate_limit: auth.limit,
     access_limit: auth.limit,
     logout_failed: ru

@@ -1,4 +1,5 @@
-import { clearOffline, invalidate, load, valid, withDraft, type Pending } from "./storage"
+import { accessHeaders } from "@/shared/access"
+import { clearOffline, invalidate, load, valid, withDraft, type Envelope, type Pending } from "./storage"
 import { openVault } from "./vault"
 
 export { dateTime, translate } from "./locale"
@@ -9,6 +10,7 @@ export async function connected(reconnected = false) {
   if (!navigator.onLine) return false
   const row = await load()
   const response = await fetch("/api/me", {
+    headers: accessHeaders(),
     cache: "no-store",
     mode: "same-origin",
     redirect: "error",
@@ -18,7 +20,8 @@ export async function connected(reconnected = false) {
   if (row) {
     if (response.status === 401 || response.status === 403) await clearOffline(row.deviceId)
     else if (response.ok) {
-      const { actor } = await response.json()
+      const { actor, status } = await response.json()
+      if (status === "locked") return true
       if (actor?.deviceId !== row.deviceId) await clearOffline(row.deviceId)
       else if (reconnected) await invalidate(row.deviceId)
     }
@@ -26,11 +29,19 @@ export async function connected(reconnected = false) {
   return true
 }
 
+export function availability(row?: Envelope) {
+  if (!row) return "off"
+  if ("key" in row || ("protection" in row && !row.protection.prf)) return "unsupported"
+  if (row.stale || ("checkedAt" in row && !valid(row.checkedAt))) return "expired"
+  return "locked"
+}
+
 export async function readSnapshot() {
   const row = await load()
-  if (!row) throw new Error("off")
-  if (row.stale) throw new Error("expired")
-  const { data, save } = await openVault(row)
+  const status = availability(row)
+  if (!row || status !== "locked") throw new Error(status)
+  if (document.hidden) throw new Error("locked")
+  const { data, save, matches } = await openVault(row)
   if (await connected()) throw new Error("online")
   if (
     !data ||
@@ -49,6 +60,7 @@ export async function readSnapshot() {
     return task
   }
   return {
+    matches,
     get data() {
       return current
     },

@@ -5,7 +5,8 @@ import { recordId } from "@/shared/record-id"
 import { clearOffline, type Appointment, type Dialog, type Pending, type Snapshot } from "./storage"
 
 export async function checkActor(actor: Actor) {
-  const { actor: current } = await api<{ actor: Actor | null }>("/api/me")
+  const { actor: current, status } = await api<{ actor: Actor | null; status: string }>("/api/me")
+  if (status === "locked") throw new Error("locked")
   if (current?.id !== actor.id || current.deviceId !== actor.deviceId) {
     await clearOffline(actor.deviceId)
     throw new Error("expired")
