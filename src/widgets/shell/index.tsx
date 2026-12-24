@@ -191,7 +191,6 @@ export function MobileNavigation({ lawyer }: { lawyer: boolean }) {
       top = 0
       style.removeProperty("--workspace-height")
       style.removeProperty("--workspace-top")
-      style.removeProperty("--workspace-overscroll")
     }
     const resize = () => {
       const { scale, height, offsetTop } = viewport
@@ -202,8 +201,6 @@ export function MobileNavigation({ lawyer }: { lawyer: boolean }) {
       top = document.activeElement?.matches(":read-write") ? pan : Math.min(top, pan)
       style.setProperty("--workspace-height", `${height}px`)
       style.setProperty("--workspace-top", `${top}px`)
-      // When zoomed, the browser needs scroll chaining to pan to the navigation.
-      style.setProperty("--workspace-overscroll", "contain")
     }
     resize()
     const controller = new AbortController()
