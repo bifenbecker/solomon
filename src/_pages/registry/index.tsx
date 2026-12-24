@@ -31,7 +31,6 @@ type Status = {
   }
   datasets: { hearings: string; stages: string }
   sources: Source[]
-  failures: { id: string; source: string | null; code: string; observedAt: string }[]
 }
 type Choice = { court: string; proceeding: string; judge: string; stage: string }
 type Ambiguity = { id: string; number: string; choices: Choice[] }
@@ -111,8 +110,7 @@ function StatusPanel() {
   const t = useTranslations("registry")
   const format = new Intl.DateTimeFormat(useLocale(), { dateStyle: "medium", timeStyle: "short" })
   const date = (iso: string) => format.format(new Date(iso))
-  const sourceName = (name: string | null) => {
-    if (!name) return t("title")
+  const sourceName = (name: string) => {
     if (name === "stages" || name === "hearings" || name === "decisions") return t(name)
     return `${t("decisions")} · ${name}`
   }
@@ -152,7 +150,7 @@ function StatusPanel() {
         </AlertDescription>
       </Alert>
     )
-  const { job, sources, datasets, failures } = status.data
+  const { job, sources, datasets } = status.data
   const pending = !!job.requestedAt || !["idle", "failed"].includes(job.phase)
   const names = [
     "hearings",
@@ -261,21 +259,6 @@ function StatusPanel() {
         </Card>
         <p className="max-w-3xl text-sm text-muted-foreground">{t("scope")}</p>
       </section>
-      {!!failures.length && (
-        <details>
-          <summary className="min-h-11 cursor-pointer py-2 font-medium text-primary">{t("log")}</summary>
-          <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
-            {failures.map((row) => (
-              <li key={row.id} className="space-y-1 py-3">
-                <p className="text-muted-foreground">
-                  {date(row.observedAt)} · {sourceName(row.source)}
-                </p>
-                <p>{t(`error.${row.code}`)}</p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </>
   )
 }
