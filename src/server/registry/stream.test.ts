@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { after, mock, test, type TestContext } from "node:test"
+import { setImmediate } from "node:timers/promises"
 import { crc32, deflateRawSync } from "node:zlib"
 import { ingest } from "./stream.ts"
 
@@ -28,16 +29,16 @@ function part(index: number | string, content = data, date = "23.12.2026") {
   return { name: `${date}_${index}.csv`, content }
 }
 
-function zip(...files: ReturnType<typeof part>[]) {
+function zip(...files: (ReturnType<typeof part> & { stored?: boolean })[]) {
   const entries: Buffer[] = []
   const directory: Buffer[] = []
   let offset = 0
-  for (const { name, content } of files) {
-    const body = deflateRawSync(content)
+  for (const { name, content, stored } of files) {
+    const body = stored ? Buffer.from(content) : deflateRawSync(content)
     const local = Buffer.alloc(30 + name.length)
     local.writeUInt32LE(0x04034b50)
     local.writeUInt16LE(20, 4)
-    local.writeUInt16LE(8, 8)
+    local.writeUInt16LE(stored ? 0 : 8, 8)
     local.writeUInt32LE(crc32(content), 14)
     local.writeUInt32LE(body.length, 18)
     local.writeUInt32LE(Buffer.byteLength(content), 22)
@@ -62,14 +63,80 @@ function zip(...files: ReturnType<typeof part>[]) {
   return Buffer.concat([...entries, ...directory, footer])
 }
 
-function run(t: TestContext, body: Buffer, size = body.length, name = "stages") {
-  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(body)))
+function run(
+  t: TestContext,
+  body: Buffer | ReadableStream<Uint8Array>,
+  size = body instanceof Buffer ? body.length : 0,
+  name = "stages",
+) {
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(body instanceof ReadableStream ? body : new Uint8Array(body)),
+  )
   return ingest(
     { name, dataset: "", url: "https://example.test", size, published: new Date(), version: "1" },
     async () => {},
     async () => {},
   )
 }
+
+const stored = zip(
+  ...Array.from({ length: 32 }, (_, i) => ({
+    ...part(i, i === 31 ? header : data),
+    stored: true,
+  })),
+)
+
+function chunks(body: Buffer, size: number) {
+  let offset = 0
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      await setImmediate()
+      if (offset >= body.length) return controller.close()
+      controller.enqueue(body.subarray(offset, offset + size))
+      offset += size
+    },
+  })
+}
+
+for (const size of [4093, 65536, 131072]) {
+  test(`finishes 32 stored entries in ${size}-byte chunks`, { timeout: 30000 }, async (t) => {
+    const result = await run(t, chunks(stored, size), stored.length)
+    assert.equal(result.rows, 31000)
+    assert.equal(result.rejected, 0)
+  })
+}
+
+for (const length of [50000, stored.length - 1]) {
+  test(
+    `rejects a ZIP cut at ${length} bytes even when metadata matches`,
+    { timeout: 10000 },
+    async (t) => {
+      await assert.rejects(run(t, chunks(stored.subarray(0, length), 65536), length), {
+        message: "incomplete",
+        reason: "zip_footer",
+      })
+    },
+  )
+}
+
+test("a timeout cancels a stalled download and its unfinished entry", { timeout: 5000 }, async (t) => {
+  const timeout = new AbortController()
+  t.mock.method(AbortSignal, "timeout", () => timeout.signal)
+  const cancel = t.mock.fn()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(stored.subarray(0, 50000))
+    },
+    cancel,
+  })
+  const pending = run(t, body, stored.length)
+  await setImmediate()
+  timeout.abort(new DOMException("Timed out", "TimeoutError"))
+  await assert.rejects(pending, { name: "TimeoutError" })
+  assert.equal(cancel.mock.callCount(), 1)
+})
 
 test("allows a header-only part 31 even when ZIP order differs from numeric order", async (t) => {
   assert.equal(Buffer.byteLength(header), 165)

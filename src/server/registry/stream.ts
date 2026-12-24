@@ -1,3 +1,4 @@
+import { once } from "node:events"
 import { pipeline } from "node:stream/promises"
 import { crc32 } from "node:zlib"
 import { parse } from "csv-parse"
@@ -84,7 +85,8 @@ export async function ingest(
 ) {
   const { registry } = getConfig()
   const cipher = participantCipher()
-  const signal = AbortSignal.timeout(registry.timeoutMs)
+  const stop = new AbortController()
+  const signal = AbortSignal.any([AbortSignal.timeout(registry.timeoutMs), stop.signal])
   const reader = await request(source.url, signal)
   const limit = registry.expandedBytes
   let downloaded = 0,
@@ -136,6 +138,7 @@ export async function ingest(
     try {
       for (;;) {
         const { value, done } = await reader.read()
+        signal.throwIfAborted()
         if (done) break
         downloaded += value.byteLength
         if (downloaded > source.size) throw new ImportFailure("limit")
@@ -262,38 +265,64 @@ export async function ingest(
     const files = new Set<string>()
     const parts = new Map<number, number>()
     let stageDate: string | undefined
-    await pipeline(
-      download(),
-      unzipper.Parse({ forceStream: true }),
-      async (entries: AsyncIterable<Entry>) => {
-        for await (const entry of entries) {
-          if (
-            (source.name !== "stages" && files.has(entry.path)) ||
-            files.size >= 128 ||
-            entry.type !== "File" ||
-            entry.vars.flags & 9 ||
-            ![0, 8].includes(entry.vars.compressionMethod)
-          )
-            throw new ImportFailure("format")
-          files.add(entry.path)
-          if (source.name === "stages") {
-            const match = /^(\d\d\.\d\d\.\d{4})_(\d+)\.csv$/.exec(entry.path)
-            if (!match || !localDate(match[1])) throw new ImportFailure("format")
-            stageDate ??= match[1]
-            if (stageDate !== match[1]) throw new ImportFailure("incomplete", "part_date")
-            const part = Number(match[2])
-            if (parts.has(part)) throw new ImportFailure("incomplete", "duplicate_part")
-            parts.set(part, await consume(entry, "stages", entry))
-          } else {
-            if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
-            await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
-          }
+    const archive = unzipper.Parse({ forceStream: true })
+    let active: Entry | undefined
+    const cancel = () => {
+      active?.destroy()
+      archive.destroy()
+      void reader.cancel().catch(() => undefined)
+    }
+    archive.on("error", (error) => stop.abort(error))
+    signal.throwIfAborted()
+    signal.addEventListener("abort", cancel, { once: true })
+    async function feed() {
+      for await (const chunk of download()) {
+        signal.throwIfAborted()
+        if (!archive.write(chunk)) await once(archive, "drain", { signal })
+      }
+      if (tail.length !== 22 || tail.readUInt32LE(0) !== 0x06054b50)
+        throw new ImportFailure("incomplete", "zip_footer")
+      archive.end()
+    }
+    async function processEntries() {
+      for await (const entry of archive as AsyncIterable<Entry>) {
+        signal.throwIfAborted()
+        active = entry
+        if (
+          (source.name !== "stages" && files.has(entry.path)) ||
+          files.size >= 128 ||
+          entry.type !== "File" ||
+          entry.vars.flags & 9 ||
+          ![0, 8].includes(entry.vars.compressionMethod)
+        )
+          throw new ImportFailure("format")
+        files.add(entry.path)
+        if (source.name === "stages") {
+          const match = /^(\d\d\.\d\d\.\d{4})_(\d+)\.csv$/.exec(entry.path)
+          if (!match || !localDate(match[1])) throw new ImportFailure("format")
+          stageDate ??= match[1]
+          if (stageDate !== match[1]) throw new ImportFailure("incomplete", "part_date")
+          const part = Number(match[2])
+          if (parts.has(part)) throw new ImportFailure("incomplete", "duplicate_part")
+          parts.set(part, await consume(entry, "stages", entry))
+        } else {
+          if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
+          await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
         }
-      },
-      { signal },
-    )
-    if (tail.length !== 22 || tail.readUInt32LE(0) !== 0x06054b50)
-      throw new ImportFailure("incomplete", "zip_footer")
+        active = undefined
+      }
+    }
+    const tasks = [feed(), processEntries()]
+    try {
+      await Promise.all(tasks)
+      signal.throwIfAborted()
+    } catch (error) {
+      stop.abort(error)
+      await Promise.allSettled(tasks)
+      throw signal.reason
+    } finally {
+      signal.removeEventListener("abort", cancel)
+    }
     if (tail.readUInt16LE(10) !== files.size) throw new ImportFailure("incomplete", "zip_count")
     if (tail.readUInt32LE(12) + tail.readUInt32LE(16) + 22 !== source.size)
       throw new ImportFailure("incomplete", "zip_size")
