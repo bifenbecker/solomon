@@ -311,6 +311,7 @@ export async function runImport(): Promise<void> {
     const result = await client.query("SELECT pg_try_advisory_lock(7242019) AS locked")
     locked = result.rows[0].locked
     if (!locked) return
+    await client.query("SELECT set_config('statement_timeout',$1,false)", [String(registry.timeoutMs)])
     const due = await client.query(
       `SELECT FROM registry_job WHERE requested_at IS NOT NULL OR checked_at IS NULL
         OR phase NOT IN ('idle','failed')
@@ -319,11 +320,11 @@ export async function runImport(): Promise<void> {
       [registry.cooldownMinutes, registry.intervalMinutes],
     )
     if (!due.rowCount) {
+      await client.query("RESET statement_timeout")
       await client.query("SELECT pg_advisory_unlock(7242019)")
       locked = false
       return
     }
-    await client.query("SELECT set_config('statement_timeout',$1,false)", [String(registry.timeoutMs)])
     await client.query("BEGIN")
     const interrupted = await client.query(`INSERT INTO registry_failures(source,code)
       SELECT source,'interrupted' FROM registry_job WHERE phase NOT IN ('idle','failed')

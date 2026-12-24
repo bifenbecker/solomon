@@ -260,10 +260,11 @@ export async function syncTracked(client: PoolClient, heartbeat: () => Promise<v
         failures++
       }
       after = row.case_id
+      await heartbeat()
     }
     if (batch.length < 100) break
-    await heartbeat()
   }
+  if (failures) throw new Error("sync_failed")
   await client.query(`INSERT INTO notifications(user_id,case_id,kind,href,dedupe)
     SELECT m.user_id,m.case_id,'registry_unmatched','/cases/'||m.case_id,
       'registry_unmatched:'||m.case_id||':'||m.user_id||':'||extract(epoch FROM t.since)
@@ -271,7 +272,6 @@ export async function syncTracked(client: PoolClient, heartbeat: () => Promise<v
     WHERE m.role IN ('lead','lawyer') AND t.matched_at IS NULL AND NOT t.ambiguous
       AND EXISTS(SELECT FROM registry_sources WHERE source='stages' AND imported_at IS NOT NULL)
       AND t.since<=now()-interval '7 days' ON CONFLICT DO NOTHING`)
-  if (failures) throw new Error("sync_failed")
 }
 
 export async function caseHistory(actor: Actor, id: string) {
