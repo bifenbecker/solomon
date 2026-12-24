@@ -14,6 +14,9 @@ export type Notice = {
 // Only translated labels and the scheduled time may appear on the lock screen.
 export function describeNotice(item: Notice, locale: keyof typeof messages, timeZone?: string) {
   const calendar = messages[locale]
+  if (timeZone && item.kind === "registry_failure") {
+    return { label: "other", title: calendar.notice.other }
+  }
   const key =
     item.kind === "message" && item.href.startsWith("/documents?")
       ? "document"

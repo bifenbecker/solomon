@@ -27,10 +27,10 @@ async function cleanup() {
 const boss = new PgBoss({ connectionString: config.databaseUrl, max: 5, createSchema: false })
 boss.on("error", () => console.error("Queue connection error"))
 await boss.start()
+await boss.unschedule("registry")
 const push = listenForPush()
 for (const [name, handler, cron, expireInSeconds] of [
   ["reminders", runReminders, "* * * * *", 300],
-  ["registry", runImport, "* * * * *", 43200],
   ["cleanup", cleanup, "*/10 * * * *", 600],
 ] as const) {
   await boss.createQueue(name, { policy: "exclusive", expireInSeconds, retryLimit: 2, retryDelay: 60 })
@@ -47,11 +47,30 @@ for (const [name, handler, cron, expireInSeconds] of [
   await boss.schedule(name, cron)
   await boss.send(name)
 }
-console.info("Solomon worker ready")
+let stopping = false
+let timer: NodeJS.Timeout | undefined
+async function checkRegistry() {
+  try {
+    await runImport()
+  } catch {
+    console.error("Job failed", "registry")
+  }
+  if (!stopping) {
+    timer = setTimeout(() => {
+      registry = checkRegistry()
+    }, 60_000)
+  }
+}
+let registry = checkRegistry()
 async function stop() {
+  if (stopping) return
+  stopping = true
+  clearTimeout(timer)
   await push.stop()
   await boss.stop({ graceful: true, timeout: 15000 })
+  await registry
   await getPool().end()
 }
 process.once("SIGTERM", stop)
 process.once("SIGINT", stop)
+console.info("Solomon worker ready")

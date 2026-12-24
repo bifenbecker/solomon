@@ -1,3 +1,4 @@
+import { once } from "node:events"
 import { pipeline } from "node:stream/promises"
 import { crc32 } from "node:zlib"
 import { parse } from "csv-parse"
@@ -19,6 +20,47 @@ export type Tracked = { numbers: Map<string, string[]>; documents: Set<string> }
 type Row = Record<string, string | string[] | null | boolean>
 const skippedPageBytes = 8192
 const skippedPageCount = 2048
+const maxFiles = 128
+const footerBytes = 22
+const maxDirectoryBytes = maxFiles * (46 + 3 * 0xffff)
+type LocalEntry = Entry["vars"] & { uncompressedSize: number; offset: number }
+
+function checkDirectory(tail: Buffer, offset: number, size: number, files: Map<string, LocalEntry>) {
+  const footer = tail.subarray(-footerBytes)
+  if (footer.readUInt32LE(4) !== 0 || footer.readUInt16LE(20) !== 0)
+    throw new ImportFailure("incomplete", "zip_disk")
+  if (footer.readUInt16LE(8) !== files.size || footer.readUInt16LE(10) !== files.size)
+    throw new ImportFailure("incomplete", "zip_count")
+  if (footer.readUInt32LE(16) !== offset) throw new ImportFailure("incomplete", "zip_offset")
+  const length = footer.readUInt32LE(12)
+  if (length > maxDirectoryBytes || offset + length + footerBytes !== size)
+    throw new ImportFailure("incomplete", "zip_size")
+  let directory = tail.subarray(-footerBytes - length, -footerBytes)
+  while (directory.length) {
+    if (directory.length < 46 || directory.readUInt32LE(0) !== 0x02014b50)
+      throw new ImportFailure("incomplete", "directory_header")
+    const nameEnd = 46 + directory.readUInt16LE(28)
+    const end = nameEnd + directory.readUInt16LE(30) + directory.readUInt16LE(32)
+    if (end > directory.length) throw new ImportFailure("incomplete", "directory_length")
+    const name = directory.toString("utf8", 46, nameEnd)
+    const entry = files.get(name)
+    if (!entry || entry.offset !== directory.readUInt32LE(42))
+      throw new ImportFailure("incomplete", "directory_entry")
+    if (entry.crc32 !== directory.readUInt32LE(16))
+      throw new ImportFailure("incomplete", "directory_crc")
+    if (
+      directory.readUInt16LE(34) !== 0 ||
+      entry.flags !== directory.readUInt16LE(8) ||
+      entry.compressionMethod !== directory.readUInt16LE(10) ||
+      entry.compressedSize !== directory.readUInt32LE(20) ||
+      entry.uncompressedSize !== directory.readUInt32LE(24)
+    )
+      throw new ImportFailure("incomplete", "directory_metadata")
+    files.delete(name)
+    directory = directory.subarray(end)
+  }
+  if (files.size) throw new ImportFailure("incomplete", "directory_missing")
+}
 
 function clean(value: string) {
   return value.trim().replace(/\s+/gu, " ").normalize("NFC")
@@ -84,7 +126,8 @@ export async function ingest(
 ) {
   const { registry } = getConfig()
   const cipher = participantCipher()
-  const signal = AbortSignal.timeout(registry.timeoutMs)
+  const stop = new AbortController()
+  const signal = AbortSignal.any([AbortSignal.timeout(registry.timeoutMs), stop.signal])
   const reader = await request(source.url, signal)
   const limit = registry.expandedBytes
   let downloaded = 0,
@@ -93,7 +136,6 @@ export async function ingest(
     rejected = 0,
     lastUpdate = 0,
     lastPercent = -1
-  let tail = Buffer.alloc(0)
   const zip = source.name !== "hearings"
   const skipped: Uint8Array[] = []
   let needsReplay = false,
@@ -136,10 +178,10 @@ export async function ingest(
     try {
       for (;;) {
         const { value, done } = await reader.read()
+        signal.throwIfAborted()
         if (done) break
         downloaded += value.byteLength
         if (downloaded > source.size) throw new ImportFailure("limit")
-        if (zip) tail = Buffer.concat([tail, value.subarray(-22)]).subarray(-22)
         const percent = Math.min(99, Math.floor((downloaded / source.size) * 100))
         const elapsed = Date.now() - lastUpdate
         if (elapsed >= 60000 || (elapsed >= 5000 && percent !== lastPercent)) {
@@ -149,7 +191,7 @@ export async function ingest(
         }
         yield Buffer.from(value.buffer, value.byteOffset, value.byteLength)
       }
-      if (downloaded !== source.size) throw new ImportFailure("incomplete")
+      if (downloaded !== source.size) throw new ImportFailure("incomplete", "download_size")
     } finally {
       await reader.cancel().catch(() => undefined)
     }
@@ -177,18 +219,16 @@ export async function ingest(
       } catch {
         throw new ImportFailure("format")
       }
-      if (
-        entry &&
-        (checksum !== entry.vars.crc32 ||
-          size !== (entry.vars as Entry["vars"] & { uncompressedSize: number }).uncompressedSize)
-      ) {
-        throw new ImportFailure("incomplete")
+      if (entry) {
+        if (checksum !== entry.vars.crc32) throw new ImportFailure("incomplete", "entry_crc")
+        if (size !== (entry.vars as Entry["vars"] & { uncompressedSize: number }).uncompressedSize)
+          throw new ImportFailure("incomplete", "entry_size")
       }
       if (kind === "documents") documentChecksum = checksum
     }
     if (!kind) {
       for await (const chunk of checked()) if (chunk.length) signal.throwIfAborted()
-      return
+      return 0
     }
     const header = headers[kind].split(" ")
     const parser = parse({
@@ -255,48 +295,98 @@ export async function ingest(
       },
       { signal },
     )
-    if (!count) throw new ImportFailure("incomplete")
+    if (!seen) throw new ImportFailure("incomplete", "missing_header")
+    if (!count && kind !== "stages") throw new ImportFailure("incomplete", "empty_file")
+    return count
   }
   if (!zip) await consume(download(), "hearings")
   else {
-    const files = new Set<string>()
-    await pipeline(
-      download(),
-      unzipper.Parse({ forceStream: true }),
-      async (entries: AsyncIterable<Entry>) => {
-        for await (const entry of entries) {
-          if (
-            files.has(entry.path) ||
-            files.size >= 128 ||
-            entry.type !== "File" ||
-            entry.vars.flags & 9 ||
-            ![0, 8].includes(entry.vars.compressionMethod)
-          )
-            throw new ImportFailure("format")
-          files.add(entry.path)
-          if (source.name === "stages") {
-            if (!/^\d\d\.\d\d\.\d{4}_\d+\.csv$/.test(entry.path)) throw new ImportFailure("format")
-            await consume(entry, "stages", entry)
-          } else {
-            if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
-            await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
-          }
+    const files = new Map<string, LocalEntry>()
+    const tail = Buffer.alloc(Math.min(source.size, maxDirectoryBytes + footerBytes))
+    const tailStart = source.size - tail.length
+    let offset = 0
+    const parts = new Map<number, number>()
+    let stageDate: string | undefined
+    const archive = unzipper.Parse({ forceStream: true })
+    let active: Entry | undefined
+    const cancel = () => {
+      active?.destroy()
+      archive.destroy()
+      void reader.cancel().catch(() => undefined)
+    }
+    archive.on("error", (error) => stop.abort(error))
+    const checkEnd = () => {
+      if (downloaded < source.size) stop.abort(new ImportFailure("incomplete", "zip_early_close"))
+    }
+    archive.once("end", checkEnd)
+    archive.once("close", checkEnd)
+    signal.throwIfAborted()
+    signal.addEventListener("abort", cancel, { once: true })
+    async function feed() {
+      for await (const chunk of download()) {
+        signal.throwIfAborted()
+        if (!archive.writable) throw new ImportFailure("incomplete", "zip_early_close")
+        if (downloaded > tailStart) {
+          const start = downloaded - chunk.length - tailStart
+          chunk.copy(tail, Math.max(0, start), Math.max(0, -start))
         }
-      },
-      { signal },
-    )
-    if (
-      tail.length !== 22 ||
-      tail.readUInt32LE(0) !== 0x06054b50 ||
-      tail.readUInt16LE(10) !== files.size ||
-      tail.readUInt32LE(12) + tail.readUInt32LE(16) + 22 !== source.size
-    )
-      throw new ImportFailure("incomplete")
+        if (!archive.write(chunk) && downloaded < source.size) await once(archive, "drain", { signal })
+      }
+      if (tail.length < footerBytes || tail.readUInt32LE(tail.length - footerBytes) !== 0x06054b50)
+        throw new ImportFailure("incomplete", "zip_footer")
+      archive.end()
+    }
+    async function processEntries() {
+      for await (const entry of archive as AsyncIterable<Entry>) {
+        signal.throwIfAborted()
+        active = entry
+        if (
+          (source.name !== "stages" && files.has(entry.path)) ||
+          files.size >= maxFiles ||
+          entry.type !== "File" ||
+          entry.vars.flags & 9 ||
+          ![0, 8].includes(entry.vars.compressionMethod)
+        )
+          throw new ImportFailure("format")
+        const vars = entry.vars as Entry["vars"] & { uncompressedSize: number }
+        files.set(entry.path, { ...vars, offset })
+        offset += 30 + vars.fileNameLength + vars.extraFieldLength + vars.compressedSize
+        if (source.name === "stages") {
+          const match = /^(\d\d\.\d\d\.\d{4})_(\d+)\.csv$/.exec(entry.path)
+          if (!match || !localDate(match[1])) throw new ImportFailure("format")
+          stageDate ??= match[1]
+          if (stageDate !== match[1]) throw new ImportFailure("incomplete", "part_date")
+          const part = Number(match[2])
+          if (parts.has(part)) throw new ImportFailure("incomplete", "duplicate_part")
+          parts.set(part, await consume(entry, "stages", entry))
+        } else {
+          if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
+          await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
+        }
+        active = undefined
+      }
+    }
+    const tasks = [feed(), processEntries()]
+    try {
+      await Promise.all(tasks)
+      signal.throwIfAborted()
+    } catch (error) {
+      stop.abort(error)
+      await Promise.allSettled(tasks)
+      throw signal.reason
+    } finally {
+      signal.removeEventListener("abort", cancel)
+    }
+    checkDirectory(tail, offset, source.size, files)
     if (source.name === "stages") {
-      const parts = [...files].map((f) => Number(f.split("_")[1].split(".")[0])).sort((a, b) => a - b)
-      if (parts.some((part, i) => part !== i)) throw new ImportFailure("incomplete")
+      for (let i = 0; i < parts.size; i++) {
+        if (!parts.has(i)) throw new ImportFailure("incomplete", "part_gap")
+        if (!parts.get(i) && (i === 0 || i !== parts.size - 1))
+          throw new ImportFailure("incomplete", "empty_part")
+      }
     }
   }
-  if (rows < 1000 || rejected > rows * 0.02) throw new ImportFailure("incomplete")
+  if (rows < 1000) throw new ImportFailure("incomplete", "too_few_rows")
+  if (rejected > rows * 0.02) throw new ImportFailure("incomplete", "too_many_rejected")
   return { rows, rejected, needsReplay, documentChecksum }
 }

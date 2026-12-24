@@ -24,6 +24,9 @@ type Status = {
     checkedAt: string | null
     availableAt: string | null
     stalled: boolean
+    orphaned: boolean
+    heartbeat: string | null
+    issues: Array<{ source: string | null; code: string }>
     phase: "idle" | "failed" | "metadata" | "download" | "publish" | "sync"
     source: string | null
     progress: number
@@ -106,6 +109,18 @@ function MatchChoices() {
   )
 }
 
+function isPending(job: Status["job"]) {
+  return !!job.requestedAt || !["idle", "failed"].includes(job.phase)
+}
+
+function statusLabel(job: Status["job"]) {
+  if (job.orphaned) return "orphaned"
+  if (job.requestedAt) return job.stalled ? "queueDelayed" : "queued"
+  if (job.stalled) return "stalled"
+  if (job.phase === "idle" && !job.checkedAt) return "empty"
+  return job.phase
+}
+
 function StatusPanel() {
   const t = useTranslations("registry")
   const format = new Intl.DateTimeFormat(useLocale(), { dateStyle: "medium", timeStyle: "short" })
@@ -117,6 +132,7 @@ function StatusPanel() {
   const status = useQuery({
     queryKey: ["registry", "status"],
     queryFn: () => api<Status>("/api/registry/status"),
+    refetchInterval: ({ state }) => (state.data && isPending(state.data.job) ? 60_000 : false),
   })
   const request = useMutation({
     mutationFn: () =>
@@ -151,7 +167,12 @@ function StatusPanel() {
       </Alert>
     )
   const { job, sources, datasets } = status.data
-  const pending = !!job.requestedAt || !["idle", "failed"].includes(job.phase)
+  const pending = isPending(job)
+  const delayed = job.orphaned || job.stalled
+  const running = pending && !delayed
+  const issues = job.requestedAt ? [] : job.issues
+  const hasErrors = issues.length > 0 || (!job.requestedAt && !!job.error)
+  const timestamp = job.requestedAt ?? job.heartbeat
   const names = [
     "hearings",
     "stages",
@@ -163,30 +184,31 @@ function StatusPanel() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <output className="flex flex-wrap items-center gap-2 font-semibold text-primary">
-              {pending ? (
-                <Clock3 aria-hidden className="size-5" />
-              ) : job.error ? (
+              {delayed || hasErrors ? (
                 <AlertTriangle aria-hidden className="size-5 text-destructive" />
+              ) : running ? (
+                <Clock3 aria-hidden className="size-5" />
               ) : job.checkedAt ? (
                 <CheckCircle2 aria-hidden className="size-5 text-success" />
               ) : null}
-              {job.requestedAt
-                ? t("queued")
-                : job.phase === "idle" && !job.checkedAt
-                  ? t("empty")
-                  : t(job.phase)}
+              {t(statusLabel(job))}
               {job.source && <span className="text-sm font-normal">{sourceName(job.source)}</span>}
             </output>
+            {pending && timestamp && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t(job.requestedAt ? "requested" : "heartbeat")}: {date(timestamp)}
+              </p>
+            )}
             <p className="mt-1 text-sm text-muted-foreground">
               {t("checked")}: {job.checkedAt ? date(job.checkedAt) : "—"}
             </p>
           </div>
           <Button onClick={() => request.mutate()} disabled={request.isPending || pending}>
-            <RefreshCw aria-hidden className={pending ? "motion-safe:animate-spin" : ""} />
+            <RefreshCw aria-hidden className={running ? "motion-safe:animate-spin" : ""} />
             {t("refresh")}
           </Button>
         </div>
-        {job.phase === "download" && (
+        {running && job.phase === "download" && (
           <div className="flex items-center gap-3 text-sm tabular-nums">
             <progress
               className="h-2 w-full min-w-0 accent-primary"
@@ -197,17 +219,29 @@ function StatusPanel() {
             {job.progress}%
           </div>
         )}
-        {job.stalled && (
+        {delayed && (
           <Alert variant="destructive">
             <AlertTriangle aria-hidden />
-            <AlertDescription>{t("stalled")}</AlertDescription>
+            <AlertDescription>{t(job.orphaned ? "restart" : "delayHint")}</AlertDescription>
           </Alert>
         )}
-        {job.error && (
+        {hasErrors && (
           <Alert variant="destructive">
             <AlertTriangle aria-hidden />
             <AlertDescription>
-              {t(`error.${job.error}`)} {t("lastGood")}
+              {issues.length ? (
+                <ul className="space-y-1">
+                  {issues.map(({ source, code }) => (
+                    <li key={source ?? "sync"}>
+                      <strong>{source === null ? t("syncLabel") : sourceName(source)}:</strong>{" "}
+                      {t(`error.${code}`)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                job.error && t(`error.${job.error}`)
+              )}
+              {!pending && <p>{t("lastGood")}</p>}
             </AlertDescription>
           </Alert>
         )}

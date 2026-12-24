@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg"
 import { getConfig } from "../config.ts"
-import { getPool, query } from "../db.ts"
+import { getPool } from "../db.ts"
+import { registryAlerts } from "./alerts.ts"
 import { numberKey, syncTracked } from "./match.ts"
 import { participantCipher } from "./participants.ts"
 import { decisions, dsa, ImportFailure, type Source } from "./source.ts"
@@ -78,8 +79,8 @@ const publishDecisions = `
   FROM (SELECT DISTINCT case_id FROM changes) c JOIN members m USING(case_id)
   WHERE m.role IN ('lead','lawyer') ON CONFLICT DO NOTHING`
 
-async function setPhase(phase: string, source: string | null = null, progress = 0) {
-  await query("UPDATE registry_job SET phase=$1,source=$2,progress=$3,heartbeat=now()", [
+async function setPhase(client: PoolClient, phase: string, source: string | null = null, progress = 0) {
+  await client.query("UPDATE registry_job SET phase=$1,source=$2,progress=$3,heartbeat=now()", [
     phase,
     source,
     progress,
@@ -95,7 +96,9 @@ async function prepare(
   force = false,
 ): Promise<Release | undefined> {
   const { name, version, published } = source
-  const [last] = await query<{
+  const {
+    rows: [last],
+  } = await client.query<{
     version: string
     rows: number
     published_at: Date
@@ -113,7 +116,7 @@ async function prepare(
   )
     return
   if (tracked) {
-    const docs = await query<{ document: string }>(
+    const { rows: docs } = await client.query<{ document: string }>(
       "SELECT DISTINCT document FROM registry_decisions WHERE year=$1 LIMIT 500001",
       [Number(name)],
     )
@@ -121,7 +124,7 @@ async function prepare(
     for (const row of docs) tracked.documents.add(row.document)
     await client.query(`CREATE TEMP TABLE incoming_withdrawals (${staging.withdrawals})`)
   }
-  await setPhase("download", name)
+  await setPhase(client, "download", name)
   const kind = name === "stages" || name === "hearings" ? name : "documents"
   const columns = staging[kind]
   await client.query(`CREATE TEMP TABLE incoming_${kind} (${columns})`)
@@ -135,44 +138,48 @@ async function prepare(
           [batch],
         )
       },
-      (percent) => setPhase("download", name, percent),
+      (percent) => setPhase(client, "download", name, percent),
       tracked,
       replay,
     )
   let result = await load()
   if (last && result.rows < last.rows * (kind === "hearings" ? 0.2 : 0.7))
-    throw new ImportFailure("incomplete")
+    throw new ImportFailure("incomplete", "row_count_drop")
   if (result.needsReplay) {
     await client.query("TRUNCATE pg_temp.incoming_documents,pg_temp.incoming_withdrawals")
     const retry = await load(true)
     if (retry.documentChecksum !== result.documentChecksum || retry.rows !== result.rows)
-      throw new ImportFailure("incomplete")
+      throw new ImportFailure("incomplete", "replay_mismatch")
     result = retry
   }
   return { source, rows: result.rows, rejected: result.rejected, imported: true }
 }
 
-async function publish(client: PoolClient, releases: Release[]) {
-  if (!releases.length) return
-  await setPhase("publish", releases[0].source.name, 100)
+async function publish(
+  client: PoolClient,
+  release: Release | undefined,
+  checkpoint?: () => Promise<void>,
+) {
+  if (!release) return checkpoint?.()
+  const { source, rows, rejected, imported } = release
+  const { name, dataset, version, published } = source
+  await setPhase(client, "publish", name, 100)
   await client.query("BEGIN")
   try {
-    for (const { source, rows, rejected, imported } of releases) {
-      const { name, dataset, version, published } = source
-      if (name === "stages") await client.query(publishStages, [published])
-      else if (name === "hearings") {
-        await client.query(publishHearings, [published])
-        await client.query("DELETE FROM registry_hearings WHERE starts_at<now()-interval '30 days'")
-      } else if (imported) await client.query(publishDecisions, [Number(name), published.toISOString()])
-      await client.query(
-        `
+    if (name === "stages") await client.query(publishStages, [published])
+    else if (name === "hearings") {
+      await client.query(publishHearings, [published])
+      await client.query("DELETE FROM registry_hearings WHERE starts_at<now()-interval '30 days'")
+    } else if (imported) await client.query(publishDecisions, [Number(name), published.toISOString()])
+    await client.query(
+      `
         INSERT INTO registry_sources(source,dataset,version,published_at,rows,rejected,imported_at)
         VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN now() END)
         ON CONFLICT(source) DO UPDATE SET dataset=excluded.dataset,version=excluded.version,
           published_at=excluded.published_at,rows=excluded.rows,rejected=excluded.rejected,imported_at=excluded.imported_at`,
-        [name, dataset, version, published, rows, rejected, imported],
-      )
-    }
+      [name, dataset, version, published, rows, rejected, imported],
+    )
+    await checkpoint?.()
     await client.query("COMMIT")
   } catch (error) {
     await client.query("ROLLBACK")
@@ -187,9 +194,9 @@ function append(map: Map<string, string[]>, key: string, id: string) {
 }
 
 async function importDecisions(client: PoolClient, year: number, currentYear: number) {
-  await setPhase("metadata", String(year))
+  await setPhase(client, "metadata", String(year))
   const source = await decisions(year)
-  const cases = await query<{
+  const { rows: cases } = await client.query<{
     case_id: string
     number: string
     history_years: number[]
@@ -205,26 +212,26 @@ async function importDecisions(client: PoolClient, year: number, currentYear: nu
   const pending = cases.filter((row) => !row.history_years.includes(year))
   try {
     const release = await prepare(client, source, tracked, pending.length > 0)
-    if (release) await publish(client, [release])
-    if (pending.length) {
-      await query(
+    await publish(client, release, async () => {
+      if (!pending.length) return
+      await client.query(
         `UPDATE registry_tracking t SET history_years=array_append(array_remove(t.history_years,$2::int),$3::int)
         FROM jsonb_to_recordset($1::jsonb) AS p(case_id text,since timestamptz)
-        WHERE t.case_id=p.case_id AND t.since=p.since`,
+        WHERE t.case_id=p.case_id AND t.since=p.since AND NOT ($3::int=ANY(t.history_years))`,
         [
           JSON.stringify(pending.map(({ case_id, since }) => ({ case_id, since }))),
           currentYear - 2,
           year,
         ],
       )
-    }
+    })
   } finally {
     await client.query("DROP TABLE IF EXISTS pg_temp.incoming_documents,pg_temp.incoming_withdrawals")
   }
 }
 
 async function run(client: PoolClient) {
-  const errors: string[] = []
+  let firstError: string | undefined
   async function attempt(fn: () => Promise<void>) {
     try {
       await fn()
@@ -239,65 +246,97 @@ async function run(client: PoolClient) {
               : error instanceof TypeError || (error instanceof Error && error.name === "TimeoutError")
                 ? "network"
                 : "import"
-      errors.push(code)
-      await query("INSERT INTO registry_failures(source,code) SELECT source,$1 FROM registry_job", [
+      firstError ??= code
+      const { rows } = await client.query(
+        `INSERT INTO registry_failures(source,code) SELECT source,$1 FROM registry_job
+         RETURNING source,(SELECT phase FROM registry_job) AS phase,
+           (SELECT progress FROM registry_job) AS progress`,
+        [code],
+      )
+      console.error("Registry import failed", {
+        ...rows[0],
         code,
-      ])
+        reason: error instanceof ImportFailure ? error.reason : undefined,
+      })
     }
   }
-  await attempt(async () => {
-    const releases: Release[] = []
-    for (const name of ["stages", "hearings"] as const) {
-      await setPhase("metadata", name)
+  for (const name of ["stages", "hearings"] as const) {
+    await attempt(async () => {
+      await setPhase(client, "metadata", name)
       const source = await dsa(name)
       const cipher = participantCipher()
       if (cipher) source.version += `#${cipher.version}`
-      const result = await prepare(client, source)
-      if (result) releases.push(result)
-    }
-    await publish(client, releases)
-  })
+      try {
+        await publish(client, await prepare(client, source))
+      } finally {
+        await client.query(`DROP TABLE IF EXISTS pg_temp.incoming_${name}`)
+      }
+    })
+  }
   await attempt(async () => {
-    await setPhase("sync")
-    await syncTracked()
+    await setPhase(client, "sync")
+    let updated = Date.now()
+    await syncTracked(client, async () => {
+      if (Date.now() - updated < 60_000) return
+      await setPhase(client, "sync")
+      updated = Date.now()
+    })
   })
   const year = Number(
     new Intl.DateTimeFormat("en", { timeZone: "Europe/Kyiv", year: "numeric" }).format(new Date()),
   )
-  await query("DELETE FROM registry_decisions WHERE year<$1", [year - 1])
-  await query("DELETE FROM registry_sources WHERE source NOT IN ('hearings','stages',$1,$2)", [
+  await client.query("DELETE FROM registry_decisions WHERE year<$1", [year - 1])
+  await client.query("DELETE FROM registry_sources WHERE source NOT IN ('hearings','stages',$1,$2)", [
     String(year - 1),
     String(year),
   ])
   for (const y of [year, year - 1]) await attempt(() => importDecisions(client, y, year))
-  await query("DELETE FROM registry_failures WHERE observed_at<now()-interval '90 days'")
-  await query(
+  await client.query("DELETE FROM registry_failures WHERE observed_at<now()-interval '90 days'")
+  await client.query("BEGIN")
+  await registryAlerts(client, !!firstError)
+  await client.query(
     `UPDATE registry_job SET checked_at=now(),heartbeat=now(),source=NULL,progress=0,phase=$1,error=$2`,
-    [errors.length ? "failed" : "idle", errors[0] ?? null],
+    [firstError ? "failed" : "idle", firstError ?? null],
   )
+  await client.query("COMMIT")
 }
 
 export async function runImport(): Promise<void> {
   const { registry } = getConfig()
   const client = await getPool().connect()
+  const disconnected = () => console.error("Registry database connection interrupted")
+  client.on("error", disconnected)
   let locked = false
   try {
-    const result = await client.query<{ locked: boolean }>(
-      `SELECT pg_try_advisory_lock(7242019) AS locked
-      FROM registry_job WHERE requested_at IS NOT NULL OR checked_at IS NULL
+    const result = await client.query("SELECT pg_try_advisory_lock(7242019) AS locked")
+    locked = result.rows[0].locked
+    if (!locked) return
+    await client.query("SELECT set_config('statement_timeout',$1,false)", [String(registry.timeoutMs)])
+    const due = await client.query(
+      `SELECT FROM registry_job WHERE requested_at IS NOT NULL OR checked_at IS NULL
         OR phase NOT IN ('idle','failed')
         OR checked_at<=now()-make_interval(mins=>CASE WHEN phase='failed'
           OR EXISTS(SELECT FROM registry_tracking WHERE cardinality(history_years)<2) THEN $1::int ELSE $2::int END)`,
       [registry.cooldownMinutes, registry.intervalMinutes],
     )
-    locked = result.rows[0]?.locked ?? false
-    if (!locked) return
-    await client.query(`INSERT INTO registry_failures(source,code)
-      SELECT source,'interrupted' FROM registry_job WHERE phase NOT IN ('idle','failed')`)
+    if (!due.rowCount) {
+      await client.query("RESET statement_timeout")
+      await client.query("SELECT pg_advisory_unlock(7242019)")
+      locked = false
+      return
+    }
+    await client.query("BEGIN")
+    const interrupted = await client.query(`INSERT INTO registry_failures(source,code)
+      SELECT source,'interrupted' FROM registry_job WHERE phase NOT IN ('idle','failed')
+      RETURNING source,(SELECT phase FROM registry_job) AS phase,
+        (SELECT progress FROM registry_job) AS progress,(SELECT heartbeat FROM registry_job) AS heartbeat`)
     await client.query(`UPDATE registry_job SET requested_at=NULL,started_at=now(),heartbeat=now(),
       phase='metadata',progress=0,source=NULL,error=NULL`)
+    await client.query("COMMIT")
+    if (interrupted.rowCount) console.warn("Restarting interrupted registry import", interrupted.rows[0])
     await run(client)
   } finally {
+    client.off("error", disconnected)
     client.release(locked)
   }
 }
