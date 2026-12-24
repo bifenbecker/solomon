@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from "react"
 import { PencilLine, Plus } from "lucide-react"
 import { useTranslations } from "next-intl"
-import { parseParties, serializeParties, type Party } from "@/entities/case/parties"
+import { validCompanyCode } from "@/entities/case/company"
+import {
+  parseParties,
+  partiesLimit,
+  partyRoleLabel,
+  serializeParties,
+  type Party,
+} from "@/entities/case/parties"
+import { lookupCompany } from "@/features/cases/company"
 import {
   Button,
   Dialog,
@@ -13,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldDescription,
   FieldError,
   Input,
   Label,
@@ -21,13 +30,22 @@ import {
   SelectValue,
   Textarea,
 } from "@/shared/ui"
+import { CompanyDetails, CompanyFields } from "./company"
 
 const types = ["person", "fop", "company", "other"] as const
 const roles = ["plaintiff", "defendant", "third", "other"] as const
 
 type Selection = { type: Party["type"]; index?: number }
 
-function PartyGroups({ items, onEdit }: { items: Party[]; onEdit?: (selection: Selection) => void }) {
+function PartyGroups({
+  items,
+  onEdit,
+  onRefresh,
+}: {
+  items: Party[]
+  onEdit?: (selection: Selection) => void
+  onRefresh?: (code: string) => void
+}) {
   const t = useTranslations("cases")
   const indexed = items.map((party, index) => ({ party, index }))
   return types.map((type) => {
@@ -57,14 +75,11 @@ function PartyGroups({ items, onEdit }: { items: Party[]; onEdit?: (selection: S
         {group.length ? (
           <ul className="divide-y">
             {group.map(({ party, index }) => {
+              const { code } = party
               const details = (
                 <span className="block min-w-0 flex-1 wrap-anywhere">
                   <span className="block">{party.name}</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {party.role === "other" && party.customRole
-                      ? party.customRole
-                      : t(`partyRoles.${party.role}`)}
-                  </span>
+                  <span className="block text-sm text-muted-foreground">{partyRoleLabel(party, t)}</span>
                 </span>
               )
               return (
@@ -84,6 +99,9 @@ function PartyGroups({ items, onEdit }: { items: Party[]; onEdit?: (selection: S
                   ) : (
                     details
                   )}
+                  {code && (
+                    <CompanyDetails party={party} onRefresh={onRefresh && (() => onRefresh(code))} />
+                  )}
                 </li>
               )
             })}
@@ -96,12 +114,18 @@ function PartyGroups({ items, onEdit }: { items: Party[]; onEdit?: (selection: S
   })
 }
 
-export function PartiesOverview({ value }: { value: string }) {
+export function PartiesOverview({
+  value,
+  onRefresh,
+}: {
+  value: string
+  onRefresh?: (code: string) => void
+}) {
   const { legacy, items } = parseParties(value)
   return (
     <div className="space-y-2">
       {legacy && <p className="whitespace-pre-wrap wrap-anywhere">{legacy}</p>}
-      <PartyGroups items={items} />
+      <PartyGroups items={items} onRefresh={onRefresh} />
     </div>
   )
 }
@@ -127,7 +151,7 @@ export function PartiesEditor({
             value={legacy}
             spellCheck={false}
             autoComplete="off"
-            maxLength={12000}
+            maxLength={partiesLimit}
             onChange={(event) => onChange(serializeParties({ items, legacy: event.target.value }))}
           />
         </Field>
@@ -144,7 +168,7 @@ export function PartiesEditor({
             if (party) next[index] = party
             else next.splice(index, 1)
             const serialized = serializeParties({ legacy, items: next })
-            if (party && serialized.length > 12000) return false
+            if (party && serialized.length > partiesLimit) return false
             onChange(serialized)
             setSelection(null)
             const target = party ? `party-row-${index}` : `party-add-${selection.type}`
@@ -169,14 +193,41 @@ function PartyDialog({
   onSave: (party: Party | null) => boolean
 }) {
   const t = useTranslations("cases")
-  const nameInput = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState(party?.name ?? "")
+  const firstInput = useRef<HTMLInputElement>(null)
   const [type, setType] = useState(initialType)
+  const [code, setCode] = useState(party?.code ?? "")
+  const [company, setCompany] = useState(party?.company)
+  const [failed, setFailed] = useState(false)
+  const [aliases, setAliases] = useState<Record<string, string | undefined>>({
+    [code]: party?.name === party?.company?.name ? undefined : party?.name,
+  })
+  const aliasKey = validCompanyCode(code) ? code : ""
+  const name = aliases[aliasKey] ?? company?.name ?? ""
+  const invalid = type === "company" && !!code && !aliasKey
+  const lookup = type === "company" && !invalid && !company && !failed ? code : ""
+  useEffect(() => {
+    if (!lookup) return
+    let active = true
+    const timer = setTimeout(async () => {
+      try {
+        const result = await lookupCompany(lookup)
+        if (active) setCompany(result)
+      } catch {
+        if (active) setFailed(true)
+      }
+    }, 400)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [lookup])
   const [role, setRole] = useState<Party["role"]>(party?.role ?? "plaintiff")
   const [customRole, setCustomRole] = useState(party?.customRole ?? "")
   const [tooLong, setTooLong] = useState(false)
   const dirty =
     type !== initialType ||
+    code !== (party?.code ?? "") ||
+    company?.checkedAt !== party?.company?.checkedAt ||
     role !== (party?.role ?? "plaintiff") ||
     name !== (party?.name ?? "") ||
     customRole !== (party?.customRole ?? "")
@@ -195,7 +246,7 @@ function PartyDialog({
         else onClose()
       }}
     >
-      <DialogContent initialFocus={nameInput}>
+      <DialogContent initialFocus={firstInput}>
         <DialogHeader>
           <DialogTitle>{t(party ? "partyUi.editTitle" : "partyUi.addTitle")}</DialogTitle>
         </DialogHeader>
@@ -205,10 +256,12 @@ function PartyDialog({
           onSubmit={(event) => {
             event.preventDefault()
             event.stopPropagation()
+            if (invalid) return
             const saved = onSave({
               type,
               name: name.trim(),
               role,
+              ...(type === "company" && code && { code, company }),
               ...(role === "other" && { customRole: customRole.trim() }),
             })
             if (!saved) setTooLong(true)
@@ -226,13 +279,54 @@ function PartyDialog({
               </SelectTrigger>
             </SelectField>
           </Field>
+          {type === "company" && (
+            <Field>
+              <Label htmlFor="party-code">{t("companyUi.code")}</Label>
+              <Input
+                id="party-code"
+                ref={firstInput}
+                inputMode="numeric"
+                value={code}
+                aria-invalid={invalid}
+                aria-describedby="party-code-status"
+                onChange={(event) => {
+                  const next = event.target.value.trim()
+                  if (next === code) return
+                  if (validCompanyCode(next) && aliases[""] !== undefined) {
+                    setAliases({ ...aliases, [next]: aliases[""], "": undefined })
+                  }
+                  setCode(next)
+                  setCompany(next === party?.code ? party.company : undefined)
+                  setFailed(false)
+                }}
+              />
+              <div id="party-code-status" aria-live="polite">
+                {invalid ? (
+                  <FieldError>{t("companyUi.invalid")}</FieldError>
+                ) : (
+                  <FieldDescription>
+                    {failed
+                      ? t("companyUi.failed")
+                      : lookup
+                        ? t("companyUi.loading")
+                        : t("companyUi.help")}
+                  </FieldDescription>
+                )}
+              </div>
+              {failed && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setFailed(false)}>
+                  {t("companyUi.refresh")}
+                </Button>
+              )}
+            </Field>
+          )}
           <Field>
             <Label htmlFor="party-name">{t(`partyNames.${type}`)}</Label>
             <Input
               id="party-name"
-              ref={nameInput}
+              ref={type === "company" ? undefined : firstInput}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => setAliases({ ...aliases, [aliasKey]: event.target.value })}
               required
               pattern=".*\S.*"
               maxLength={160}
@@ -264,6 +358,17 @@ function PartyDialog({
               />
             </Field>
           )}
+          {type === "company" && company && (
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-primary wrap-anywhere">
+                {company.name}
+                <span className="block font-normal text-muted-foreground">
+                  {[company.director, company.address].filter(Boolean).join(" · ")}
+                </span>
+              </summary>
+              <CompanyFields company={company} />
+            </details>
+          )}
           {tooLong && <FieldError>{t("partyUi.limit")}</FieldError>}
           <DialogFooter>
             {party && (
@@ -279,7 +384,9 @@ function PartyDialog({
               </Button>
             )}
             <DialogClose render={<Button type="button" variant="outline" />}>{t("cancel")}</DialogClose>
-            <Button type="submit">{t("partyUi.save")}</Button>
+            <Button type="submit" disabled={invalid}>
+              {t("partyUi.save")}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

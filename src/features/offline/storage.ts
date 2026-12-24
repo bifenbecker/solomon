@@ -8,6 +8,7 @@ export type Card = Pick<
   "id" | "number" | "court" | "stage" | "role" | "nextHearing" | "nextDeadline"
 > & {
   item?: CaseItem
+  parties?: string
   joinedAt?: string
   updatedAt?: string
   messages: Excerpt[]
@@ -47,6 +48,10 @@ export type Snapshot = {
   events: Appointment[]
   calendarRange?: { from: number; to: number }
   queue: Pending[]
+}
+
+export function lawyerRole(role?: CaseItem["role"]) {
+  return role === "lead" || role === "lawyer"
 }
 
 export function withDraft(data: Snapshot, caseId: string, clientId: string | undefined, text: string) {

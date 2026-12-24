@@ -4,9 +4,12 @@ import { useState } from "react"
 import { useTranslations } from "next-intl"
 import { ArrowLeft, MessagesSquare } from "lucide-react"
 import type { CaseItem } from "@/entities/case"
-import type { Card } from "@/features/offline/storage"
+import { parseParties } from "@/entities/case/parties"
+import { lawyerRole, type Card } from "@/features/offline/storage"
 import { Badge, buttonVariants, Card as Panel } from "@/shared/ui"
 import { CaseRows, LoadError, NextEvent } from "@/widgets/cases"
+import { CounterpartyList } from "@/widgets/cases/counterparties"
+import { PartiesOverview } from "@/widgets/cases/parties"
 import { CaseHeading } from "../cases/detail"
 import { CaseList, EmptyCases } from "../cases/list"
 
@@ -45,7 +48,7 @@ function nextDate(item: CaseItem) {
   )
 }
 
-function SnapshotOverview({ item }: { item: CaseItem }) {
+function SnapshotOverview({ item, parties }: { item: CaseItem; parties?: string }) {
   const t = useTranslations("cases")
   const fields =
     item.role === "client"
@@ -88,12 +91,52 @@ function SnapshotOverview({ item }: { item: CaseItem }) {
             ))}
           </div>
         )}
+        {parties && (
+          <>
+            <h2 className="font-heading text-xl font-semibold text-primary">{t("parties")}</h2>
+            <PartiesOverview value={parties} />
+          </>
+        )}
       </Panel>
     </div>
   )
 }
 
-export function OfflineCases({ cards, caseId }: { cards: Card[]; caseId?: string }) {
+function savedParties(card: Card) {
+  if (lawyerRole(card.role) && lawyerRole(card.item?.role) && !card.item?.deletedAt) return card.parties
+}
+
+export function OfflineCounterparties({ cards }: { cards: Card[] }) {
+  const t = useTranslations("shell")
+  const entries = cards.flatMap((card) => {
+    const parties = savedParties(card)
+    return parties ? [{ id: card.id, number: card.number, parties: parseParties(parties).items }] : []
+  })
+  return (
+    <section className="mx-auto grid w-full max-w-[736px] grid-cols-1 gap-4 pb-12">
+      <h1
+        tabIndex={-1}
+        className="font-heading text-[32px] leading-tight font-semibold text-primary max-[800px]:text-[26px]"
+      >
+        {t("counterparties")}
+      </h1>
+      <CounterpartyList
+        entries={entries}
+        onOpen={(id) => history.pushState(null, "", `/cases/${encodeURIComponent(id)}`)}
+      />
+    </section>
+  )
+}
+
+export function OfflineCases({
+  cards,
+  caseId,
+  lawyer,
+}: {
+  cards: Card[]
+  caseId?: string
+  lawyer: boolean
+}) {
   const t = useTranslations("cases")
   const offline = useTranslations("offline")
   const [view, setView] = useState({ text: "", sort: "next" })
@@ -121,7 +164,7 @@ export function OfflineCases({ cards, caseId }: { cards: Card[]; caseId?: string
                 </a>
               )}
             </header>
-            <SnapshotOverview item={item} />
+            <SnapshotOverview item={item} parties={lawyer ? savedParties(card) : undefined} />
           </>
         ) : (
           <LoadError message={t("unavailable")} />

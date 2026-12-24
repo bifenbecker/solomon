@@ -9,6 +9,7 @@ import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { publicCaseFields } from "@/entities/case/public-fields"
 import { syncCase, useInvalidation, useParties } from "@/features/cases"
+import { useCompanySync } from "@/features/cases/company"
 import { api } from "@/shared/api"
 import { Badge, Button, buttonVariants, Card } from "@/shared/ui"
 import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
@@ -140,6 +141,7 @@ function Registry({ item }: { item: CaseItem }) {
 export function CaseOverview({ item }: { item: CaseItem }) {
   const t = useTranslations("cases")
   const text = useParties(item)
+  const refreshCompany = useCompanySync(item, text)
   const lawyer = item.role !== "client"
   const fields = publicCaseFields(item)
   return (
@@ -202,7 +204,7 @@ export function CaseOverview({ item }: { item: CaseItem }) {
             }
           >
             {text ? (
-              <PartiesOverview value={text} />
+              <PartiesOverview value={text} onRefresh={refreshCompany} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {t(text === null ? "lockedEdit" : text === undefined ? "opening" : "missing")}
