@@ -222,11 +222,6 @@
   }
 
   @media (width < 48rem) {
-    :is(html, body):has([data-workspace]) {
-      overflow: hidden;
-      overscroll-behavior-y: none;
-    }
-
     [data-workspace] {
       container-type: size;
       position: fixed;
@@ -265,7 +260,6 @@
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      overscroll-behavior-y: var(--workspace-overscroll, auto);
       scroll-padding-block: 1rem;
     }
 
