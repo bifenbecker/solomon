@@ -157,8 +157,12 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
     if (
       choice &&
       record.has_parties &&
-      ((record.court && numberKey(record.court) !== numberKey(choice.court)) ||
-        (record.proceeding && numberKey(record.proceeding) !== numberKey(choice.proceeding)))
+      ([record.court, record.chosen_court].some(
+        (court) => court && numberKey(court) !== numberKey(choice.court),
+      ) ||
+        [record.proceeding, record.chosen_proceeding].some(
+          (proceeding) => proceeding && numberKey(proceeding) !== numberKey(choice.proceeding),
+        ))
     )
       throw new HttpError(409, "registry_parties")
     const items = await candidates(q, record.number)
