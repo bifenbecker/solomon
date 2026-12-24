@@ -196,11 +196,12 @@ function PartyDialog({
   const [code, setCode] = useState(party?.code ?? "")
   const [company, setCompany] = useState(party?.company)
   const [failed, setFailed] = useState(false)
-  const [manualName, setManualName] = useState(
-    party?.name === party?.company?.name ? undefined : party?.name,
-  )
-  const name = manualName ?? company?.name ?? ""
-  const invalid = type === "company" && !!code && !validCompanyCode(code)
+  const [aliases, setAliases] = useState<Record<string, string | undefined>>({
+    [code]: party?.name === party?.company?.name ? undefined : party?.name,
+  })
+  const aliasKey = validCompanyCode(code) ? code : ""
+  const name = aliases[aliasKey] ?? company?.name ?? ""
+  const invalid = type === "company" && !!code && !aliasKey
   const lookup = type === "company" && !invalid && !company && !failed ? code : ""
   useEffect(() => {
     if (!lookup) return
@@ -289,6 +290,9 @@ function PartyDialog({
                 onChange={(event) => {
                   const next = event.target.value.trim()
                   if (next === code) return
+                  if (validCompanyCode(next) && aliases[""] !== undefined) {
+                    setAliases({ ...aliases, [next]: aliases[""], "": undefined })
+                  }
                   setCode(next)
                   setCompany(next === party?.code ? party.company : undefined)
                   setFailed(false)
@@ -320,7 +324,7 @@ function PartyDialog({
               id="party-name"
               ref={type === "company" ? undefined : firstInput}
               value={name}
-              onChange={(event) => setManualName(event.target.value)}
+              onChange={(event) => setAliases({ ...aliases, [aliasKey]: event.target.value })}
               required
               pattern=".*\S.*"
               maxLength={160}
