@@ -3,18 +3,19 @@
 import { useEffect, useRef, useState, type SubmitEvent } from "react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
-import { useForm } from "react-hook-form"
+import { Controller, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "@/shared/validation"
 import { ArrowLeft, ChevronDown, LockKeyhole } from "lucide-react"
 import { toast } from "sonner"
-import { Button, Card, Field, FieldDescription, FieldError, Input, Label, Textarea } from "@/shared/ui"
+import { Button, Card, Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
 import { recordId } from "@/shared/record-id"
 import { useActor } from "@/shared/session"
 import { CaseTime } from "./common"
+import { PartiesEditor } from "./parties"
 
 const keys = ["court", "proceeding", "judge", "category", "stage"] as const
 function focusHeading(heading: HTMLHeadingElement | null) {
@@ -64,6 +65,7 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
   const corrections = useRef<HTMLDetailsElement>(null)
   const extra = useRef<HTMLDetailsElement>(null)
   const {
+    control,
     register,
     handleSubmit,
     setError,
@@ -248,29 +250,32 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
               <FieldDescription id="tags-help">{t("tagsHelp")}</FieldDescription>
               {errors.tags && <FieldError id="tags-error">{t("tagsLimit")}</FieldError>}
             </Field>
-            <Field>
-              <Label htmlFor="parties">
-                <LockKeyhole className="size-4" />
-                {t("parties")}
-              </Label>
-              {parties === null ? (
-                <FieldDescription>{t("lockedEdit")}</FieldDescription>
-              ) : (
-                <>
-                  <Textarea
-                    id="parties"
-                    spellCheck={false}
-                    autoComplete="off"
-                    {...register("parties")}
-                    maxLength={12000}
-                    aria-describedby="parties-help"
-                    aria-invalid={!!errors.parties}
-                  />
-                  <FieldDescription id="parties-help">{t("partiesHelp")}</FieldDescription>
-                  <FieldError>{errors.parties?.message}</FieldError>
-                </>
+            <Controller
+              name="parties"
+              control={control}
+              render={({ field, fieldState: { error } }) => (
+                <fieldset
+                  ref={field.ref}
+                  tabIndex={-1}
+                  className="min-w-0 space-y-2"
+                  disabled={isSubmitting}
+                  aria-describedby={error ? "parties-help parties-error" : "parties-help"}
+                  aria-invalid={!!error}
+                >
+                  <legend className="flex items-center gap-2 text-sm font-medium text-primary">
+                    <LockKeyhole className="size-4" />
+                    {t("parties")}
+                  </legend>
+                  <FieldDescription id="parties-help">
+                    {t(parties === null ? "lockedEdit" : "partiesHelp")}
+                  </FieldDescription>
+                  <FieldError id="parties-error">
+                    {error?.type === "too_big" ? t("partyUi.limit") : error?.message}
+                  </FieldError>
+                  {parties !== null && <PartiesEditor value={field.value} onChange={field.onChange} />}
+                </fieldset>
               )}
-            </Field>
+            />
           </details>
           <label className="flex min-h-11 items-start gap-3">
             <input
