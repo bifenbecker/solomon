@@ -1,12 +1,13 @@
 import { EventSource } from "eventsource"
 
+let launchPwa: boolean | undefined
+
 export function installed() {
-  return (
+  return (launchPwa ??=
     matchMedia(
       "(display-mode: standalone), (display-mode: fullscreen), (display-mode: window-controls-overlay)",
     ).matches ||
-    ("standalone" in navigator && navigator.standalone === true)
-  )
+    ("standalone" in navigator && navigator.standalone === true))
 }
 
 let access: string | undefined

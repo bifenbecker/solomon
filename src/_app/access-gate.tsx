@@ -1,7 +1,7 @@
 "use client"
 
 import { Activity, useEffect, useRef, useState, type ReactNode } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient, type Query } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { Fingerprint } from "lucide-react"
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser"
@@ -183,7 +183,13 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
           if (!active || current !== generation) return
           schedule(remainingMs)
           if (needsRefresh) {
-            await cache.invalidateQueries({ refetchType: "all" }, { cancelRefetch: false })
+            const requiresRefresh = ({ queryKey }: Query) =>
+              !(queryKey.length === 1 && queryKey[0] === "case-search") &&
+              !(queryKey.length === 2 && queryKey[0] === "case-view" && queryKey[1] === userId)
+            await cache.invalidateQueries(
+              { refetchType: "all", predicate: requiresRefresh },
+              { cancelRefetch: false },
+            )
             if (!active || current !== generation) return
             cache.removeQueries({
               predicate: (q) =>
@@ -196,7 +202,9 @@ export function AccessGate({ children, userId, deviceId, lawyer }: Props) {
               .getAll()
               .find(
                 (q) =>
-                  q.state.data !== undefined && (q.state.isInvalidated || q.state.status === "error"),
+                  requiresRefresh(q) &&
+                  q.state.data !== undefined &&
+                  (q.state.isInvalidated || q.state.status === "error"),
               )
             if (failed) throw failed.state.error
             needsRefresh = false
