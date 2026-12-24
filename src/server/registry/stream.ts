@@ -3,6 +3,7 @@ import { crc32 } from "node:zlib"
 import { parse } from "csv-parse"
 import unzipper, { type Entry } from "unzipper"
 import { numberKey } from "./match.ts"
+import { participantCipher } from "./participants.ts"
 import { getConfig } from "../config.ts"
 import { ImportFailure, request, type Source } from "./source.ts"
 
@@ -35,7 +36,11 @@ function localDate(value: string) {
   return match ? day(`${match[3]}-${match[2]}-${match[1]}`) : null
 }
 
-function extract(kind: Exclude<Kind, "documents">, c: string[]): Row | null {
+function extract(
+  kind: Exclude<Kind, "documents">,
+  c: string[],
+  cipher: ReturnType<typeof participantCipher>,
+): Row | null {
   const stage = kind === "stages"
   const number = clean(c[stage ? 1 : 2])
   const key = numberKey(number)
@@ -49,6 +54,7 @@ function extract(kind: Exclude<Kind, "documents">, c: string[]): Row | null {
       number,
       court,
       proceeding,
+      participants: cipher?.seal(c[6], key, court, proceeding) ?? null,
       judge: (clean(c[4]) || clean(c[5])).slice(0, 500),
       category: clean(c[11]).slice(0, 300),
       stage: clean(c[8]).slice(0, 300),
@@ -63,6 +69,7 @@ function extract(kind: Exclude<Kind, "documents">, c: string[]): Row | null {
     number,
     court,
     starts_at: `${date} ${time[0].slice(-5)}`,
+    participants: cipher?.seal(c[5], key, court) ?? null,
     judge: clean(c[1]).slice(0, 500),
     room: clean(c[4]).slice(0, 150),
   }
@@ -76,6 +83,7 @@ export async function ingest(
   replay = false,
 ) {
   const { registry } = getConfig()
+  const cipher = participantCipher()
   const signal = AbortSignal.timeout(registry.timeoutMs)
   const reader = await request(source.url, signal)
   const limit = registry.expandedBytes
@@ -216,7 +224,7 @@ export async function ingest(
               ? null
               : kind === "documents"
                 ? decision(columns)
-                : extract(kind, columns)
+                : extract(kind, columns, cipher)
           if (row === undefined) continue
           if (row === null || columns.some((value) => value.includes("\0"))) {
             rejected++

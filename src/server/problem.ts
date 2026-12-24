@@ -77,6 +77,9 @@ function messages(ru: boolean) {
     fingerprints_changed: cases.keysChanged,
     request_changed: cases.requestChanged,
     history_pending: cases.historyPending,
+    parties_version: ru
+      ? "Обновите страницу перед изменением сторон дела."
+      : "Оновіть сторінку перед зміною сторін справи.",
     parties_pending: ru
       ? `Закройте окно, нажмите «${cases.share}» и повторите передачу полномочий.`
       : `Закрийте вікно, натисніть «${cases.share}» і повторіть передачу повноважень.`,
@@ -94,6 +97,9 @@ function messages(ru: boolean) {
     transfer_required: ru
       ? "Сначала передайте ведение дела другому адвокату."
       : "Спочатку передайте ведення справи іншому адвокату.",
+    registry_parties: ru
+      ? "Сначала проверьте стороны и измените суд или производство в карточке дела."
+      : "Спочатку перевірте сторони та змініть суд або провадження в картці справи.",
     registry_changed: ru
       ? "Реестр обновился. Заново выберите производство."
       : "Реєстр оновився. Виберіть провадження ще раз.",

@@ -10,9 +10,11 @@ import { ArrowLeft, ChevronDown, LockKeyhole } from "lucide-react"
 import { toast } from "sonner"
 import { Button, Card, Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
-import { partiesLimit } from "@/entities/case/parties"
+import { parseParties, partiesLimit, serializeParties } from "@/entities/case/parties"
+import { importParties } from "@/entities/case/party-import"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
+import { numberKey } from "@/shared/case-number"
 import { recordId } from "@/shared/record-id"
 import { useActor } from "@/shared/session"
 import { CaseTime } from "./common"
@@ -61,6 +63,7 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
   const [nonce] = useState(() => crypto.randomUUID())
   const id = item?.id ?? recordId(actor.id, "case", nonce)
   const defaults = item ?? preview
+  const [imported] = useState(() => (item ? "" : importParties("", preview?.participants)))
   const known = keys.filter((key) => preview?.[key])
   const missing = keys.filter((key) => !preview?.[key])
   const corrections = useRef<HTMLDetailsElement>(null)
@@ -80,7 +83,7 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
       judge: defaults?.judge ?? "",
       category: defaults?.category ?? "",
       stage: defaults?.stage ?? "",
-      parties: parties ?? "",
+      parties: parties ?? imported ?? "",
       tags: item?.tags.join(", ") ?? "",
       tracking: item?.tracking ?? true,
     },
@@ -95,6 +98,23 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
     return handleSubmit(
       async (values) => {
         const fields = keys.filter((key) => values[key] !== (defaults?.[key] ?? "").trim())
+        const changedMatch = fields.includes("court") || fields.includes("proceeding")
+        const differentSource = (["court", "proceeding"] as const).some(
+          (key) => numberKey(values[key]) !== numberKey(defaults?.[key] ?? ""),
+        )
+        if (differentSource && parties === null) {
+          setError("root", { message: t("lockedEdit") })
+          return
+        }
+        if (differentSource && values.parties) {
+          const { items, legacy } = parseParties(values.parties)
+          if (items.some((party) => party.dsa)) {
+            if (extra.current) extra.current.open = true
+            setError("root", { message: t("partyUi.mismatch") })
+            return
+          }
+          values.parties = serializeParties({ items, legacy })
+        }
         const payload: Partial<CaseItem> = {
           ...Object.fromEntries((item ? fields : keys).map((key) => [key, values[key]])),
           ...(!item && { manualFields: fields }),
@@ -116,14 +136,17 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
         try {
           if (!item) await post("/api/cases", { ...payload, id, nonce, number })
           else if (Object.keys(payload).length)
-            await post(`/api/cases/${id}`, { ...payload, updatedAt: item.updatedAt }, "PATCH")
+            await post(
+              `/api/cases/${id}`,
+              { ...payload, partiesVersion: 2, updatedAt: item.updatedAt },
+              "PATCH",
+            )
         } catch (error) {
           const message = problemDetail(error, t("saveError"))
           setError("root", { message })
           toast.error(message)
           return
         }
-        const changedMatch = fields.includes("court") || fields.includes("proceeding")
         let description: string | undefined
         if (values.tracking && (!item?.tracking || changedMatch)) {
           try {
@@ -235,7 +258,11 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
               {inputs(missing)}
             </>
           )}
-          <details ref={extra} className="group space-y-4 border-t pt-2" open={!!item}>
+          <details
+            ref={extra}
+            className="group space-y-4 border-t pt-2"
+            open={!!item || imported !== ""}
+          >
             <summary className={summary}>
               {t("editorUi.extra")}
               <ChevronDown className="size-4 group-open:rotate-180" />
@@ -270,6 +297,11 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
                   <FieldDescription id="parties-help">
                     {t(parties === null ? "lockedEdit" : "partiesHelp")}
                   </FieldDescription>
+                  {imported === null && (
+                    <p className="text-sm text-warning">
+                      {t("partyUi.limit")} {t("partyUi.manual")}
+                    </p>
+                  )}
                   <FieldError id="parties-error">
                     {error?.type === "too_big" ? t("partyUi.limit") : error?.message}
                   </FieldError>

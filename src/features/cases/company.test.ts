@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test"
 import { setImmediate } from "node:timers/promises"
 import { runInNewContext } from "node:vm"
 import { buildSync } from "esbuild"
+import { parseDsaParties } from "../../entities/case/dsa.ts"
 import { parseParties, serializeParties } from "../../entities/case/parties.ts"
 
 const source = buildSync({
@@ -47,9 +48,10 @@ function mount(
   runInNewContext(source, {
     module,
     Date,
+    TextEncoder,
     require: (id: string) => modules[id],
     navigator: { onLine: true },
-    document: { hidden: false },
+    document: { hidden: false, addEventListener() {}, removeEventListener() {} },
     window: {
       setTimeout,
       clearTimeout,
@@ -64,7 +66,7 @@ function mount(
     t.mock.timers.tick(ms)
     await setImmediate()
   }
-  async function render(updatedAt: string) {
+  async function render(updatedAt: string, participants?: string) {
     cleanup?.()
     index = 0
     const text = serializeParties({
@@ -74,11 +76,34 @@ function mount(
     module.exports.useCompanySync(
       { id: "case", updatedAt } as Parameters<typeof module.exports.useCompanySync>[0],
       text,
+      participants ? parseDsaParties(participants) : undefined,
     )
     await advance(500)
   }
   return { render, advance, invalidateQueries }
 }
+
+test("imports participants into an empty case without company lookup and respects concurrent edits", async (t) => {
+  const source = "Позивач: ТОВ «Приклад»"
+  const patches: unknown[] = []
+  const { render, advance, invalidateQueries } = mount(t, [], (path, body) => {
+    assert.equal(path, "/api/cases/case")
+    patches.push(body)
+    if (patches.length === 1) throw new ApiProblem("case_changed", 409)
+  })
+  await render("old", source)
+  assert.equal(invalidateQueries.mock.calls.length, 1)
+  await render("new", source)
+  assert.equal(patches.length, 1)
+  await advance(5000)
+  assert.equal(patches.length, 2)
+  const patch = patches[1] as { updatedAt: string; parties: string; partiesVersion: number }
+  assert.equal(patch.partiesVersion, 2)
+  assert.equal(patch.updatedAt, "new")
+  assert.deepEqual(parseParties(patch.parties).items, [
+    { type: "company", name: "ТОВ «Приклад»", role: "plaintiff", dsa: true },
+  ])
+})
 
 test("case_changed refreshes the query and rebuilds the patch from the concurrent edit", async (t) => {
   const patches: unknown[] = []

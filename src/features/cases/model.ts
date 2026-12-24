@@ -3,14 +3,14 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { CaseItem } from "@/entities/case"
-import { parseParties, type PartyData } from "@/entities/case/parties"
+import { parseParties, type Party, type PartyData } from "@/entities/case/parties"
 import { api, post } from "@/shared/api"
 import { useActor } from "@/shared/session"
 
 export type RegistryItem = Pick<
   CaseItem,
   "number" | "court" | "judge" | "category" | "stage" | "proceeding" | "nextHearing" | "updatedAt"
->
+> & { participants?: Party[] }
 
 export { isNumber } from "@/shared/case-number"
 

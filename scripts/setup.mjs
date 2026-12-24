@@ -9,6 +9,7 @@ const runtimeSecret = secret()
 const settings = {
   APP_ORIGIN: "http://localhost:3000",
   BETTER_AUTH_SECRET: secret(),
+  DSA_PARTICIPANTS_KEY: randomBytes(32).toString("hex"),
   POSTGRES_PASSWORD: dbSecret,
   DB_RUNTIME_PASSWORD: runtimeSecret,
   MIGRATION_URL: `postgres://solomon:${dbSecret}@127.0.0.1:55432/solomon`,

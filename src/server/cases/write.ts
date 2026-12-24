@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { isNumber } from "../../shared/case-number.ts"
+import { isNumber, numberKey } from "../../shared/case-number.ts"
 import { recordId } from "../../shared/record-id.ts"
 import type { Actor } from "../access.ts"
 import { transaction } from "../db.ts"
@@ -47,6 +47,7 @@ const create = fields.extend({
   number: z.string().trim().max(128).refine(isNumber),
 })
 const patch = fields.extend({
+  partiesVersion: z.literal(2).optional(),
   action: z.enum(["archive", "unarchive", "trash", "restore"]).optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),
 })
@@ -82,18 +83,30 @@ export async function createCase(actor: Actor, data: unknown) {
 }
 
 export async function updateCase(actor: Actor, id: string, data: unknown) {
-  const { action, updatedAt, ...changes } = patch.parse(data)
+  const { action, updatedAt, partiesVersion, ...changes } = patch.parse(data)
+  if (
+    !partiesVersion &&
+    (changes.parties !== undefined || changes.court !== undefined || changes.proceeding !== undefined)
+  )
+    throw new HttpError(409, "parties_version")
   if (Object.keys(changes).length ? !updatedAt : !action) throw new HttpError(400, "invalid_input")
   return transaction(async (q) => {
     await lockCase(q, actor, id, action ? "manage" : "edit", action === "restore")
     if (changes.parties) await checkParties(q, id, changes.parties)
     if (changes.court !== undefined || changes.proceeding !== undefined) {
-      await q(
-        `UPDATE registry_tracking t SET chosen_court=NULL,chosen_proceeding=NULL
-         FROM cases c WHERE t.case_id=$1 AND c.id=t.case_id
-           AND (c.court<>coalesce($2,c.court) OR c.proceeding<>coalesce($3,c.proceeding))`,
-        [id, changes.court ?? null, changes.proceeding ?? null],
+      const [current] = await q<{ court: string; proceeding: string }>(
+        "SELECT court,proceeding FROM cases WHERE id=$1",
+        [id],
       )
+      if (
+        (changes.court !== undefined && numberKey(changes.court) !== numberKey(current.court)) ||
+        (changes.proceeding !== undefined &&
+          numberKey(changes.proceeding) !== numberKey(current.proceeding))
+      )
+        await q(
+          "UPDATE registry_tracking SET chosen_court=NULL,chosen_proceeding=NULL WHERE case_id=$1",
+          [id],
+        )
     }
     const values: unknown[] = [id]
     const assignments = ["updated_at=clock_timestamp()"]

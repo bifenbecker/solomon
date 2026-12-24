@@ -3,12 +3,14 @@ import { company, companyCode, type Company } from "./company.ts"
 
 export const partiesLimit = 12_000
 const prefix = "solomon:parties:v1:"
+const registryPrefix = "solomon:parties:v2:"
 const party = z
   .strictObject({
     type: z.enum(["person", "fop", "company", "other"]),
     name: z.string(),
     role: z.enum(["plaintiff", "defendant", "third", "other"]),
     customRole: z.string().optional(),
+    dsa: z.literal(true).optional(),
     code: companyCode.optional(),
     company: company.optional(),
   })
@@ -16,14 +18,20 @@ const party = z
     (item) =>
       (!item.code || item.type === "company") && (!item.company || item.company.code === item.code),
   )
-const data = z.strictObject({ legacy: z.string(), items: z.array(party).min(1) })
+const data = z
+  .strictObject({
+    legacy: z.string(),
+    items: z.array(party),
+    ignored: z.array(z.string()).optional(),
+  })
+  .refine(({ items, ignored }) => items.length || ignored?.length)
 
 export type Party = z.infer<typeof party>
 export type PartyData = z.infer<typeof data>
 
 export function parseParties(text: string): PartyData {
   const fallback = { legacy: text, items: [] }
-  if (!text.startsWith(prefix)) return fallback
+  if (!text.startsWith(prefix) && !text.startsWith(registryPrefix)) return fallback
   try {
     return data.parse(JSON.parse(text.slice(prefix.length)))
   } catch {
@@ -32,6 +40,8 @@ export function parseParties(text: string): PartyData {
 }
 
 export function serializeParties(data: PartyData): string {
+  if (data.ignored?.length || data.items.some((item) => item.dsa))
+    return registryPrefix + JSON.stringify(data)
   return data.items.length ? prefix + JSON.stringify(data) : data.legacy
 }
 
