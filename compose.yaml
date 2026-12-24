@@ -16,6 +16,7 @@ x-runtime: &runtime
     PUSH_QUIET_END:
     TRASH_DAYS:
     REGISTRY_COOLDOWN_MINUTES:
+    DSA_PARTICIPANTS_KEY:
     NODE_ENV: production
   restart: unless-stopped
   init: true

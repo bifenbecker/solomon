@@ -1,7 +1,10 @@
 import { z } from "zod"
+import { parseDsaParties } from "../../entities/case/dsa.ts"
+import type { Party } from "../../entities/case/parties.ts"
 import { authorize, type Actor } from "../access.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
+import { participantCipher } from "./participants.ts"
 
 export function numberKey(value: string) {
   return value.normalize("NFC").replace(/[№\s]/gu, "").toLowerCase()
@@ -15,32 +18,63 @@ type Choice = { court: string; proceeding: string }
 type Fields = Choice & { judge: string; category: string; stage: string }
 type Candidate = Fields & {
   number: string
+  participants?: Party[]
   nextHearing: Date | null
   updatedAt: Date
   stageDate: Date | null
 }
 
-async function candidates(q: typeof query, number: string) {
-  return q<Candidate>(
+const hearingDigest = `coalesce(encode(substring(participants,1,18),'hex'),'-')`
+
+async function candidates(
+  q: typeof query,
+  number: string,
+  cipher?: ReturnType<typeof participantCipher>,
+) {
+  const key = numberKey(number)
+  const rows = await q<Candidate & { stage_data?: Buffer; hearing_data?: Buffer }>(
     `
     WITH hearings AS (
       SELECT DISTINCT ON (court) number,court,judge,starts_at,
-        max(published_at) OVER (PARTITION BY court) AS published_at
+        max(published_at) OVER by_court AS published_at
+        ${
+          cipher
+            ? `,CASE WHEN min(${hearingDigest}) OVER by_court =
+          max(${hearingDigest}) OVER by_court THEN participants END AS participants`
+            : ""
+        }
       FROM registry_hearings WHERE key=$1 AND starts_at>=now()
+      WINDOW by_court AS (PARTITION BY court)
       ORDER BY court,starts_at
     ), stages AS (
-      SELECT number,court,proceeding,judge,stage,category,published_at,changed_on FROM registry_stages WHERE key=$1
+      SELECT number,court,proceeding,judge,stage,category,published_at,changed_on
+        ${cipher ? ",participants" : ""}
+      FROM registry_stages WHERE key=$1
     )
     SELECT coalesce(s.number,h.number) AS number,court,coalesce(s.proceeding,'') AS proceeding,
       coalesce(nullif(s.judge,''),h.judge,'') AS judge,coalesce(s.category,'') AS category,
       coalesce(s.stage,'') AS stage,h.starts_at AS "nextHearing",
       greatest(s.published_at,h.published_at) AS "updatedAt",
       s.changed_on::timestamp AT TIME ZONE 'Europe/Kyiv' AS "stageDate"
+      ${
+        cipher
+          ? `,s.participants AS stage_data,
+        CASE WHEN count(*) OVER (PARTITION BY court)=1 THEN h.participants END AS hearing_data`
+          : ""
+      }
     FROM stages s FULL JOIN hearings h USING(court)
     ORDER BY "nextHearing" NULLS LAST,"stageDate" DESC NULLS LAST,court,proceeding LIMIT 101
   `,
-    [numberKey(number)],
+    [key],
   )
+  if (!cipher) return rows
+  return rows.map(({ stage_data, hearing_data, ...item }) => {
+    const text = stage_data
+      ? cipher.open(stage_data, key, item.court, item.proceeding)
+      : hearing_data && cipher.open(hearing_data, key, item.court)
+    const participants = text ? parseDsaParties(text) : undefined
+    return participants?.length ? { ...item, participants } : item
+  })
 }
 
 export async function search(actor: Actor, number: unknown) {
@@ -53,7 +87,7 @@ export async function search(actor: Actor, number: unknown) {
     .regex(/\d/)
     .refine((v) => !v.includes("\0"))
     .parse(number)
-  const items = await candidates(query, value)
+  const items = await candidates(query, value, participantCipher())
   return { items: items.slice(0, 100), truncated: items.length > 100 }
 }
 
@@ -74,7 +108,9 @@ type Case = Fields & {
   ambiguous: boolean | null
 }
 
-function choose(items: Candidate[], record: Case, choice?: Choice) {
+type Match = Pick<Case, "number" | "court" | "proceeding" | "chosen_court" | "chosen_proceeding">
+
+function choose(items: Candidate[], record: Match, choice?: Choice) {
   const court = choice?.court ?? record.chosen_court ?? record.court
   const proceeding = choice?.proceeding ?? record.chosen_proceeding ?? record.proceeding
   const matches = items.filter(
@@ -238,6 +274,26 @@ export async function caseHistory(actor: Actor, id: string) {
       WHERE case_id=$1 ORDER BY observed_at DESC,stage`,
       [id],
     )
+    const cipher = actor.lawyer && participantCipher()
+    if (cipher) {
+      const [record] = await q<Match>(
+        `SELECT c.number,c.court,c.proceeding,t.chosen_court,t.chosen_proceeding
+        FROM cases c JOIN registry_tracking t ON t.case_id=c.id
+        WHERE c.id=$1 AND c.tracking AND NOT t.ambiguous FOR SHARE OF t`,
+        [id],
+      )
+      if (record) {
+        const item = choose(await candidates(q, record.number, cipher), record)
+        if (
+          item?.participants &&
+          (!record.court || numberKey(record.court) === numberKey(item.court)) &&
+          (!record.proceeding || numberKey(record.proceeding) === numberKey(item.proceeding))
+        ) {
+          const { number, court, proceeding } = record
+          return { decisions, history, number, court, proceeding, participants: item.participants }
+        }
+      }
+    }
     return { decisions, history }
   })
 }

@@ -77,6 +77,9 @@ function messages(ru: boolean) {
     fingerprints_changed: cases.keysChanged,
     request_changed: cases.requestChanged,
     history_pending: cases.historyPending,
+    parties_version: ru
+      ? "Обновите страницу перед изменением сторон дела."
+      : "Оновіть сторінку перед зміною сторін справи.",
     parties_pending: ru
       ? `Закройте окно, нажмите «${cases.share}» и повторите передачу полномочий.`
       : `Закрийте вікно, натисніть «${cases.share}» і повторіть передачу повноважень.`,

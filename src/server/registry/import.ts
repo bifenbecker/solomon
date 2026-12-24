@@ -2,37 +2,47 @@ import type { PoolClient } from "pg"
 import { getConfig } from "../config.ts"
 import { getPool, query } from "../db.ts"
 import { numberKey, syncTracked } from "./match.ts"
+import { participantCipher } from "./participants.ts"
 import { decisions, dsa, ImportFailure, type Source } from "./source.ts"
 import { ingest, type Tracked } from "./stream.ts"
 
 const staging = {
-  stages: `key text,number text,court text,proceeding text,judge text,category text,stage text,changed_on date`,
-  hearings: `key text,number text,court text,starts_at timestamp,judge text,room text`,
+  stages: `key text,number text,court text,proceeding text,judge text,category text,stage text,changed_on date,participants text`,
+  hearings: `key text,number text,court text,starts_at timestamp,judge text,room text,participants text`,
   documents: `document text,decided_on date,withdrawn boolean,published text,targets text[]`,
   withdrawals: `document text,published text`,
 }
 
+const digest = `coalesce(left(participants,24),'-') COLLATE "C"`
+const consistentParticipants = `CASE WHEN min(${digest}) OVER peers = max(${digest}) OVER peers
+  THEN decode(participants,'base64') ELSE ''::bytea END`
+
 const publishStages = `
-  INSERT INTO registry_stages AS s
+  INSERT INTO registry_stages AS s(key,number,court,proceeding,judge,category,stage,changed_on,published_at,participants)
   SELECT DISTINCT ON (key,court,proceeding)
-    key,number,court,proceeding,judge,category,stage,changed_on,$1::timestamptz FROM incoming_stages
+    key,number,court,proceeding,judge,category,stage,changed_on,$1::timestamptz,${consistentParticipants}
+  FROM incoming_stages
+  WINDOW peers AS (PARTITION BY key,court,proceeding ORDER BY changed_on DESC NULLS LAST
+    RANGE BETWEEN CURRENT ROW AND CURRENT ROW)
   ORDER BY key,court,proceeding,changed_on DESC NULLS LAST,stage DESC,judge DESC,category DESC,number
   ON CONFLICT (key,court,proceeding) DO UPDATE SET
     judge=excluded.judge,category=excluded.category,stage=excluded.stage,
-    changed_on=excluded.changed_on,published_at=excluded.published_at
+    changed_on=excluded.changed_on,published_at=excluded.published_at,participants=excluded.participants
   WHERE (excluded.changed_on>=s.changed_on OR s.changed_on IS NULL)
-    AND (s.judge,s.category,s.stage,s.changed_on) IS DISTINCT FROM
-        (excluded.judge,excluded.category,excluded.stage,excluded.changed_on)`
+    AND (s.judge,s.category,s.stage,s.changed_on,substring(s.participants,1,18)) IS DISTINCT FROM
+        (excluded.judge,excluded.category,excluded.stage,excluded.changed_on,substring(excluded.participants,1,18))`
 
 const publishHearings = `
-  INSERT INTO registry_hearings AS h
+  INSERT INTO registry_hearings AS h(key,number,court,starts_at,judge,room,published_at,participants)
   SELECT DISTINCT ON (key,court,starts_at AT TIME ZONE 'Europe/Kyiv')
-    key,number,court,starts_at AT TIME ZONE 'Europe/Kyiv',judge,room,$1::timestamptz
+    key,number,court,starts_at AT TIME ZONE 'Europe/Kyiv',judge,room,$1::timestamptz,${consistentParticipants}
   FROM incoming_hearings
+  WINDOW peers AS (PARTITION BY key,court,starts_at AT TIME ZONE 'Europe/Kyiv')
   ORDER BY key,court,starts_at AT TIME ZONE 'Europe/Kyiv',room DESC,judge DESC,number
   ON CONFLICT (key,court,starts_at) DO UPDATE SET
-    judge=excluded.judge,room=excluded.room,published_at=excluded.published_at
-  WHERE (h.judge,h.room) IS DISTINCT FROM (excluded.judge,excluded.room)`
+    judge=excluded.judge,room=excluded.room,published_at=excluded.published_at,participants=excluded.participants
+  WHERE (h.judge,h.room,substring(h.participants,1,18)) IS DISTINCT FROM
+    (excluded.judge,excluded.room,substring(excluded.participants,1,18))`
 
 const publishDecisions = `
   WITH versions AS (
@@ -96,7 +106,12 @@ async function prepare(
     if (last?.version === version) return
     return { source, rows: 0, rejected: 0, imported: false }
   }
-  if (!force && last?.version === version && last.imported_at) return
+  if (
+    !force &&
+    last?.imported_at &&
+    (last.version === version || last.version.startsWith(`${version}#`))
+  )
+    return
   if (tracked) {
     const docs = await query<{ document: string }>(
       "SELECT DISTINCT document FROM registry_decisions WHERE year=$1 LIMIT 500001",
@@ -234,7 +249,10 @@ async function run(client: PoolClient) {
     const releases: Release[] = []
     for (const name of ["stages", "hearings"] as const) {
       await setPhase("metadata", name)
-      const result = await prepare(client, await dsa(name))
+      const source = await dsa(name)
+      const cipher = participantCipher()
+      if (cipher) source.version += `#${cipher.version}`
+      const result = await prepare(client, source)
       if (result) releases.push(result)
     }
     await publish(client, releases)

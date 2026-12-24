@@ -1,14 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { ChevronDown, ExternalLink, LockKeyhole, PencilLine, RefreshCw } from "lucide-react"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { publicCaseFields } from "@/entities/case/public-fields"
-import { syncCase, useInvalidation, useParties } from "@/features/cases"
+import { syncCase, useInvalidation, useParties, type RegistryItem } from "@/features/cases"
 import { useCompanySync } from "@/features/cases/company"
 import { api } from "@/shared/api"
 import { Badge, Button, buttonVariants, Card } from "@/shared/ui"
@@ -16,6 +16,10 @@ import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
 import { PartiesOverview } from "./parties"
 
 type History = {
+  participants?: RegistryItem["participants"]
+  number?: string
+  court?: string
+  proceeding?: string
   history: { date: string; stage: string }[]
   decisions: { id: string; date: string; url: string }[]
 }
@@ -32,13 +36,9 @@ function Disclosure({ title, children }: { title: ReactNode; children: ReactNode
   )
 }
 
-function Registry({ item }: { item: CaseItem }) {
+function Registry({ item, data }: { item: CaseItem; data: UseQueryResult<History> }) {
   const t = useTranslations("cases")
   const refresh = useInvalidation()
-  const data = useQuery({
-    queryKey: ["registry", "cases", item.id],
-    queryFn: ({ signal }) => api<History>(`/api/registry/cases/${item.id}`, { signal }),
-  })
   const sync = useMutation({
     mutationFn: () => syncCase(item.id),
     onSuccess(result) {
@@ -141,8 +141,25 @@ function Registry({ item }: { item: CaseItem }) {
 export function CaseOverview({ item }: { item: CaseItem }) {
   const t = useTranslations("cases")
   const text = useParties(item)
-  const refreshCompany = useCompanySync(item, text)
   const lawyer = item.role !== "client"
+  const registry = useQuery({
+    queryKey: ["registry", "cases", item.id, item.role],
+    queryFn: ({ signal }) => api<History>(`/api/registry/cases/${item.id}`, { signal }),
+    enabled: lawyer,
+    gcTime: 0,
+  })
+  const source =
+    registry.isSuccess && !registry.isFetching && registry.isFetchedAfterMount
+      ? registry.data
+      : undefined
+  const participants =
+    item.tracking &&
+    source?.number === item.number &&
+    source.court === item.court &&
+    source.proceeding === item.proceeding
+      ? source.participants
+      : undefined
+  const refreshCompany = useCompanySync(item, text, participants)
   const fields = publicCaseFields(item)
   return (
     <div className="grid grid-cols-1 items-start gap-3 wrap-anywhere @3xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] @3xl:grid-rows-[auto_1fr] @3xl:gap-5">
@@ -213,7 +230,7 @@ export function CaseOverview({ item }: { item: CaseItem }) {
           </Disclosure>
         )}
       </Card>
-      {lawyer && <Registry item={item} />}
+      {lawyer && <Registry item={item} data={registry} />}
     </div>
   )
 }

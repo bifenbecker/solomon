@@ -11,8 +11,10 @@ import {
   serializeParties,
   type Party,
 } from "@/entities/case/parties"
+import { editParty } from "@/entities/case/party-import"
 import { lookupCompany } from "@/features/cases/company"
 import {
+  Badge,
   Button,
   Dialog,
   DialogClose,
@@ -79,7 +81,10 @@ function PartyGroups({
               const details = (
                 <span className="block min-w-0 flex-1 wrap-anywhere">
                   <span className="block">{party.name}</span>
-                  <span className="block text-sm text-muted-foreground">{partyRoleLabel(party, t)}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                    {partyRoleLabel(party, t)}
+                    {party.dsa && <Badge variant="secondary">{t("fromRegistry")}</Badge>}
+                  </span>
                 </span>
               )
               return (
@@ -121,7 +126,9 @@ export function PartiesOverview({
   value: string
   onRefresh?: (code: string) => void
 }) {
+  const t = useTranslations("cases")
   const { legacy, items } = parseParties(value)
+  if (!legacy && !items.length) return <p className="text-sm text-muted-foreground">{t("missing")}</p>
   return (
     <div className="space-y-2">
       {legacy && <p className="whitespace-pre-wrap wrap-anywhere">{legacy}</p>}
@@ -138,7 +145,8 @@ export function PartiesEditor({
   onChange: (value: string) => void
 }) {
   const t = useTranslations("cases")
-  const { legacy, items } = parseParties(value)
+  const data = parseParties(value)
+  const { legacy, items } = data
   const [hasLegacy] = useState(Boolean(legacy))
   const [selection, setSelection] = useState<Selection | null>(null)
   return (
@@ -152,7 +160,7 @@ export function PartiesEditor({
             spellCheck={false}
             autoComplete="off"
             maxLength={partiesLimit}
-            onChange={(event) => onChange(serializeParties({ items, legacy: event.target.value }))}
+            onChange={(event) => onChange(serializeParties({ ...data, legacy: event.target.value }))}
           />
         </Field>
       )}
@@ -163,11 +171,8 @@ export function PartiesEditor({
           party={selection.index === undefined ? undefined : items[selection.index]}
           onClose={() => setSelection(null)}
           onSave={(party) => {
-            const next = [...items]
             const index = selection.index ?? items.length
-            if (party) next[index] = party
-            else next.splice(index, 1)
-            const serialized = serializeParties({ legacy, items: next })
+            const serialized = editParty(data, index, party)
             if (party && serialized.length > partiesLimit) return false
             onChange(serialized)
             setSelection(null)

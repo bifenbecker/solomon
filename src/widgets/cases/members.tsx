@@ -34,7 +34,7 @@ async function shareParties(caseId: string) {
   if (!parties) return
   const { recipients, reshare } = await import("@/shared/crypto")
   const cipher = await reshare(parties, `parties:${caseId}`, await recipients(caseId))
-  await post(path, { parties: cipher, updatedAt }, "PATCH")
+  await post(path, { parties: cipher, partiesVersion: 2, updatedAt }, "PATCH")
 }
 
 export function CaseMembers({ item }: { item: CaseItem }) {

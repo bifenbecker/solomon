@@ -47,6 +47,7 @@ const create = fields.extend({
   number: z.string().trim().max(128).refine(isNumber),
 })
 const patch = fields.extend({
+  partiesVersion: z.literal(2).optional(),
   action: z.enum(["archive", "unarchive", "trash", "restore"]).optional(),
   updatedAt: z.iso.datetime({ offset: true }).optional(),
 })
@@ -82,7 +83,8 @@ export async function createCase(actor: Actor, data: unknown) {
 }
 
 export async function updateCase(actor: Actor, id: string, data: unknown) {
-  const { action, updatedAt, ...changes } = patch.parse(data)
+  const { action, updatedAt, partiesVersion, ...changes } = patch.parse(data)
+  if (changes.parties !== undefined && !partiesVersion) throw new HttpError(409, "parties_version")
   if (Object.keys(changes).length ? !updatedAt : !action) throw new HttpError(400, "invalid_input")
   return transaction(async (q) => {
     await lockCase(q, actor, id, action ? "manage" : "edit", action === "restore")
