@@ -20,6 +20,7 @@ import {
 } from "@/shared/ui"
 import { useCaseOptions } from "@/widgets/cases/filters"
 import type { CaseItem } from "@/entities/case"
+import { partySummary, type PartyData } from "@/entities/case/parties"
 import { isNumber, usePartySearch } from "@/features/cases"
 import {
   CaseFilters,
@@ -43,6 +44,17 @@ type View = {
   measurements?: VirtualItem[]
 }
 type Page = { items: CaseItem[]; nextCursor: string | null; total?: number }
+
+function createSummarizer(t: Parameters<typeof partySummary>[1]) {
+  const summaries = new WeakMap<PartyData, string>()
+  return (parties: PartyData) => {
+    const cached = summaries.get(parties)
+    if (cached !== undefined) return cached
+    const summary = partySummary(parties, t)
+    summaries.set(parties, summary)
+    return summary
+  }
+}
 
 export function CasesPage({ initialNumber }: { initialNumber: string }) {
   const t = useTranslations("cases")
@@ -101,7 +113,12 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
     }
     return [...indexed.values()]
   }, [result.data])
-  const partyText = usePartySearch(items, local && !result.isRefetchError)
+  const getParties = usePartySearch(items, local && !result.isRefetchError)
+  const summarize = useMemo(() => createSummarizer(t), [t])
+  function partyText(item: CaseItem) {
+    const parties = getParties(item)
+    return parties && summarize(parties)
+  }
   const term = normalized.toLocaleLowerCase()
   const matches = local
     ? items.filter((item) =>
@@ -110,7 +127,7 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
         ),
       )
     : items
-  const decrypting = local && items.some((item) => partyText(item) === undefined)
+  const decrypting = local && items.some((item) => getParties(item) === undefined)
   const { hasNextPage, fetchNextPage, isFetching, isError } = result
   useEffect(() => {
     if (local && hasNextPage && !isFetching && !isError && !decrypting) void fetchNextPage()
@@ -126,7 +143,7 @@ export function CasesPage({ initialNumber }: { initialNumber: string }) {
       online={{ filters, scope, options, searching, isFetching, term: local ? term : "" }}
     >
       {scope === "trash" && <p className="text-sm text-muted-foreground">{t("trashHelp")}</p>}
-      {local && items.some((item) => partyText(item) === null) && (
+      {local && items.some((item) => getParties(item) === null) && (
         <output className="block text-sm text-warning">{t("partialSearch")}</output>
       )}
       {isError && (!result.isFetchNextPageError || !matches.length) ? (

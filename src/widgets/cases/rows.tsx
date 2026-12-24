@@ -1,12 +1,13 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from "@tanstack/react-virtual"
 import { useTranslations } from "next-intl"
 import Link from "next/link"
 import { ArrowUp, ChevronRight, LockKeyhole, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
+import { parseParties, partySummary } from "@/entities/case/parties"
 import { useChangeCase, useParties } from "@/features/cases"
 import { Button } from "@/shared/ui"
 import { CaseTime, LoadError } from "./common"
@@ -30,7 +31,8 @@ function Row({
     id: item.id,
     parties: text === undefined && !item.deletedAt ? item.parties : null,
   })
-  const parties = text === undefined ? decrypted : text
+  const parsed = useMemo(() => decrypted && parseParties(decrypted), [decrypted])
+  const parties = text !== undefined ? text : parsed && partySummary(parsed, t)
   const deadline =
     item.nextDeadline &&
     (!item.nextHearing || Date.parse(item.nextDeadline) <= Date.parse(item.nextHearing))

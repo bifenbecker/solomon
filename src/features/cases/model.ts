@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { CaseItem } from "@/entities/case"
+import { parseParties, type PartyData } from "@/entities/case/parties"
 import { api, post } from "@/shared/api"
 import { useActor } from "@/shared/session"
 
@@ -62,9 +63,9 @@ export function syncCase(caseId: string, preview?: RegistryItem) {
   )
 }
 
-type PartyData = Pick<CaseItem, "id" | "parties">
+type PartySource = Pick<CaseItem, "id" | "parties">
 
-async function decrypt({ id, parties }: PartyData) {
+async function decrypt({ id, parties }: PartySource) {
   if (!parties) return ""
   try {
     const { open } = await import("@/shared/crypto")
@@ -74,7 +75,7 @@ async function decrypt({ id, parties }: PartyData) {
   }
 }
 
-export function useParties({ id, parties }: PartyData) {
+export function useParties({ id, parties }: PartySource) {
   const [result, setResult] = useState<{ id: string; cipher: string; text: string | null }>()
   useEffect(() => {
     if (!parties) return
@@ -93,7 +94,9 @@ export function useParties({ id, parties }: PartyData) {
 export function usePartySearch(items: CaseItem[], enabled: boolean) {
   const activeItems = enabled ? items : null
   const [previousItems, setPreviousItems] = useState(activeItems)
-  const [results, setResults] = useState(new Map<string, { cipher: string; text: string | null }>())
+  const [results, setResults] = useState(
+    new Map<string, { cipher: string; parties: PartyData | null }>(),
+  )
   if (previousItems !== activeItems) {
     setPreviousItems(activeItems)
     if (results.size) {
@@ -112,7 +115,10 @@ export function usePartySearch(items: CaseItem[], enabled: boolean) {
     void Promise.all(batch.map(decrypt)).then((values) => {
       if (!active) return
       const next = new Map(results)
-      batch.forEach((item, index) => next.set(item.id, { cipher: item.parties!, text: values[index] }))
+      batch.forEach((item, index) => {
+        const text = values[index]
+        next.set(item.id, { cipher: item.parties!, parties: text === null ? null : parseParties(text) })
+      })
       setResults(next)
     })
     return () => {
@@ -122,6 +128,6 @@ export function usePartySearch(items: CaseItem[], enabled: boolean) {
   return (item: CaseItem) => {
     if (!item.parties) return ""
     const data = results.get(item.id)
-    return data?.cipher === item.parties ? data.text : undefined
+    return data?.cipher === item.parties ? data.parties : undefined
   }
 }

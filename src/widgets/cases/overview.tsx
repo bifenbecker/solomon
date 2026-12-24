@@ -12,6 +12,7 @@ import { syncCase, useInvalidation, useParties } from "@/features/cases"
 import { api } from "@/shared/api"
 import { Badge, Button, buttonVariants, Card } from "@/shared/ui"
 import { CaseLoading, CaseTime, LoadError, NextEvent } from "./common"
+import { PartiesOverview } from "./parties"
 
 type History = {
   history: { date: string; stage: string }[]
@@ -201,7 +202,7 @@ export function CaseOverview({ item }: { item: CaseItem }) {
             }
           >
             {text ? (
-              <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+              <PartiesOverview value={text} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {t(text === null ? "lockedEdit" : text === undefined ? "opening" : "missing")}
