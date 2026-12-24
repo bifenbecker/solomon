@@ -14,6 +14,7 @@ import { parseParties, partiesLimit, serializeParties } from "@/entities/case/pa
 import { importParties } from "@/entities/case/party-import"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
+import { numberKey } from "@/shared/case-number"
 import { recordId } from "@/shared/record-id"
 import { useActor } from "@/shared/session"
 import { CaseTime } from "./common"
@@ -98,7 +99,14 @@ export function CaseEditor({ number, item, preview, parties, onBack }: Props) {
       async (values) => {
         const fields = keys.filter((key) => values[key] !== (defaults?.[key] ?? "").trim())
         const changedMatch = fields.includes("court") || fields.includes("proceeding")
-        if (changedMatch && values.parties) {
+        const differentSource = (["court", "proceeding"] as const).some(
+          (key) => numberKey(values[key]) !== numberKey(defaults?.[key] ?? ""),
+        )
+        if (differentSource && parties === null) {
+          setError("root", { message: t("lockedEdit") })
+          return
+        }
+        if (differentSource && values.parties) {
           const { items, legacy } = parseParties(values.parties)
           if (items.some((party) => party.dsa)) {
             if (extra.current) extra.current.open = true

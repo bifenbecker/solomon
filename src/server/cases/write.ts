@@ -84,7 +84,11 @@ export async function createCase(actor: Actor, data: unknown) {
 
 export async function updateCase(actor: Actor, id: string, data: unknown) {
   const { action, updatedAt, partiesVersion, ...changes } = patch.parse(data)
-  if (changes.parties !== undefined && !partiesVersion) throw new HttpError(409, "parties_version")
+  if (
+    !partiesVersion &&
+    (changes.parties !== undefined || changes.court !== undefined || changes.proceeding !== undefined)
+  )
+    throw new HttpError(409, "parties_version")
   if (Object.keys(changes).length ? !updatedAt : !action) throw new HttpError(400, "invalid_input")
   return transaction(async (q) => {
     await lockCase(q, actor, id, action ? "manage" : "edit", action === "restore")

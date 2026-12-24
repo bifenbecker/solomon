@@ -1,14 +1,13 @@
 import { z } from "zod"
 import { parseDsaParties } from "../../entities/case/dsa.ts"
 import type { Party } from "../../entities/case/parties.ts"
+import { numberKey } from "../../shared/case-number.ts"
 import { authorize, type Actor } from "../access.ts"
 import { query, transaction } from "../db.ts"
 import { HttpError } from "../errors.ts"
 import { participantCipher } from "./participants.ts"
 
-export function numberKey(value: string) {
-  return value.normalize("NFC").replace(/[№\s]/gu, "").toLowerCase()
-}
+export { numberKey }
 
 export function requireLawyer(actor: Actor) {
   if (!actor.lawyer) throw new HttpError(403, "forbidden")
@@ -99,6 +98,7 @@ export const syncInput = z.strictObject({
 })
 
 type Case = Fields & {
+  has_parties: boolean
   number: string
   manual_fields: string[]
   registry_at: Date | null
@@ -112,7 +112,7 @@ type Match = Pick<Case, "number" | "court" | "proceeding" | "chosen_court" | "ch
 
 function choose(items: Candidate[], record: Match, choice?: Choice) {
   const court = choice?.court ?? record.chosen_court ?? record.court
-  const proceeding = choice?.proceeding ?? record.chosen_proceeding ?? record.proceeding
+  const proceeding = choice?.proceeding ?? (record.chosen_proceeding || record.proceeding)
   const matches = items.filter(
     (item) =>
       (!court || numberKey(court) === numberKey(item.court)) &&
@@ -145,7 +145,7 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
     const [record] = await q<Case>(
       `
       SELECT c.number,c.court,c.proceeding,c.judge,c.category,c.stage,c.manual_fields,c.registry_at,c.tracking,
-        t.chosen_court,t.chosen_proceeding,t.ambiguous
+        c.parties IS NOT NULL AS has_parties,t.chosen_court,t.chosen_proceeding,t.ambiguous
       FROM cases c LEFT JOIN registry_tracking t ON t.case_id=c.id
       WHERE c.id=$1 AND c.deleted_at IS NULL FOR UPDATE OF c`,
       [caseId],
@@ -154,6 +154,13 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
     const missing = { status: "missing", sourceAt: null } as const
     if (!record || (!record.tracking && !actor)) return missing
     if (choice && !record.tracking) throw new HttpError(409, "registry_changed")
+    if (
+      choice &&
+      record.has_parties &&
+      ((record.court && numberKey(record.court) !== numberKey(choice.court)) ||
+        (record.proceeding && numberKey(record.proceeding) !== numberKey(choice.proceeding)))
+    )
+      throw new HttpError(409, "registry_parties")
     const items = await candidates(q, record.number)
     const item = choose(items, record, choice)
     if (!item) {

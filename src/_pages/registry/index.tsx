@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, Clock3, ExternalLink, RefreshCw } from "lu
 import Link from "next/link"
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
-import { api, post } from "@/shared/api"
+import { api, post, problemDetail } from "@/shared/api"
 import { useActor } from "@/shared/session"
 import { Alert, AlertDescription, Badge, Button, Card, ListSkeleton, Skeleton } from "@/shared/ui"
 
@@ -54,8 +54,8 @@ function MatchChoices() {
       toast.success(t("selected"))
       await client.invalidateQueries({ queryKey: ["cases"] })
     },
-    onError: () => {
-      toast.error(t("selectFailed"))
+    onError: (error) => {
+      toast.error(problemDetail(error, t("selectFailed")))
       void client.invalidateQueries({ queryKey })
     },
   })
