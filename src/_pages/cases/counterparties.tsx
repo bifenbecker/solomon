@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import type { CaseItem } from "@/entities/case"
-import { serializeParties } from "@/entities/case/parties"
 import { usePartySearch } from "@/features/cases"
 import { api } from "@/shared/api"
 import { useActor } from "@/shared/session"
@@ -62,9 +61,7 @@ export function CounterpartiesPage() {
           <CounterpartyList
             entries={items.flatMap((item) => {
               const parties = getParties(item)
-              return parties
-                ? [{ id: item.id, number: item.number, parties: serializeParties(parties) }]
-                : []
+              return parties ? [{ id: item.id, number: item.number, parties: parties.items }] : []
             })}
             onOpen={(id) => router.push(`/cases/${id}`)}
           />

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl"
 import { toast } from "sonner"
 import type { CaseItem } from "@/entities/case"
 import { company, companyCode, type Company } from "@/entities/case/company"
-import { companyCodes, parseParties, updateCompanies } from "@/entities/case/parties"
+import { companyCodes, parseParties, partiesLimit, updateCompanies } from "@/entities/case/parties"
 import { ApiProblem, post } from "@/shared/api"
 
 export async function lookupCompany(code: string) {
@@ -72,7 +72,7 @@ export function useCompanySync({ id, role, deletedAt, updatedAt }: CaseItem, tex
         if (!available() || !results.size) return
         const next = updateCompanies(data, results)
         if (next) {
-          if (next.length > 12000) {
+          if (next.length > partiesLimit) {
             toast.error(t("partyUi.limit"))
             return
           }

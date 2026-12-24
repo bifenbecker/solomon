@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
-import { parseParties, type Party } from "@/entities/case/parties"
+import { partyRoleLabel, type Party } from "@/entities/case/parties"
 import { Card, Input } from "@/shared/ui"
 import { CompanyDetails } from "./company"
 
-type Entry = { id: string; number: string; parties: string }
+type Entry = { id: string; number: string; parties: Party[] }
 type Group = {
   key: string
   party: Party
@@ -17,7 +17,7 @@ type Group = {
 function groupCompanies(entries: Entry[]) {
   const groups = new Map<string, Group>()
   for (const { id, number, parties } of entries) {
-    for (const [index, party] of parseParties(parties).items.entries()) {
+    for (const [index, party] of parties.entries()) {
       if (party.type !== "company") continue
       const key = party.code ?? `${id}:${index}`
       let group = groups.get(key)
@@ -47,6 +47,7 @@ export function CounterpartyList({
   onOpen: (id: string) => void
 }) {
   const t = useTranslations()
+  const cases = useTranslations("cases")
   const [search, setSearch] = useState("")
   const groups = useMemo(() => groupCompanies(entries), [entries])
   const term = search.trim().toLocaleLowerCase()
@@ -83,11 +84,7 @@ export function CounterpartyList({
                   onClick={() => onOpen(id)}
                 >
                   <span className="font-medium">№ {number}</span>
-                  <span className="text-muted-foreground">
-                    {party.role === "other" && party.customRole
-                      ? party.customRole
-                      : t(`cases.partyRoles.${party.role}`)}
-                  </span>
+                  <span className="text-muted-foreground">{partyRoleLabel(party, cases)}</span>
                 </button>
               </li>
             ))}

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useTranslations } from "next-intl"
 import { ArrowLeft, MessagesSquare } from "lucide-react"
 import type { CaseItem } from "@/entities/case"
+import { parseParties } from "@/entities/case/parties"
 import { lawyerRole, type Card } from "@/features/offline/storage"
 import { Badge, buttonVariants, Card as Panel } from "@/shared/ui"
 import { CaseRows, LoadError, NextEvent } from "@/widgets/cases"
@@ -109,7 +110,7 @@ export function OfflineCounterparties({ cards }: { cards: Card[] }) {
   const t = useTranslations("shell")
   const entries = cards.flatMap((card) => {
     const parties = savedParties(card)
-    return parties ? [{ id: card.id, number: card.number, parties }] : []
+    return parties ? [{ id: card.id, number: card.number, parties: parseParties(parties).items }] : []
   })
   return (
     <section className="mx-auto grid w-full max-w-[736px] grid-cols-1 gap-4 pb-12">

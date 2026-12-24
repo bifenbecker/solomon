@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { company, companyCode, type Company } from "./company.ts"
 
+export const partiesLimit = 12_000
 const prefix = "solomon:parties:v1:"
 const party = z
   .strictObject({
@@ -57,14 +58,16 @@ export function updateCompanies(data: PartyData, results: Map<string, Company>) 
     : null
 }
 
-export function partySummary(
-  { legacy, items }: PartyData,
-  t: (key: `partyRoles.${Party["role"]}`) => string,
-): string {
-  const lines = items.map(({ name, role, customRole, code }) => {
-    const label = role === "other" && customRole ? customRole : t(`partyRoles.${role}`)
-    return `${name}${code ? ` · ${code}` : ""} (${label})`
-  })
+type RoleTranslator = (key: `partyRoles.${Party["role"]}`) => string
+
+export function partyRoleLabel({ role, customRole }: Party, t: RoleTranslator) {
+  return role === "other" && customRole ? customRole : t(`partyRoles.${role}`)
+}
+
+export function partySummary({ legacy, items }: PartyData, t: RoleTranslator): string {
+  const lines = items.map(
+    (party) => `${party.name}${party.code ? ` · ${party.code}` : ""} (${partyRoleLabel(party, t)})`,
+  )
   if (legacy) lines.push(legacy)
   return lines.join("\n")
 }

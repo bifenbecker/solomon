@@ -10,6 +10,7 @@ import { ArrowLeft, ChevronDown, LockKeyhole } from "lucide-react"
 import { toast } from "sonner"
 import { Button, Card, Field, FieldDescription, FieldError, Input, Label } from "@/shared/ui"
 import type { CaseItem } from "@/entities/case"
+import { partiesLimit } from "@/entities/case/parties"
 import { syncCase, useInvalidation, type RegistryItem } from "@/features/cases"
 import { post, problemDetail } from "@/shared/api"
 import { recordId } from "@/shared/record-id"
@@ -36,7 +37,7 @@ const schema = z.object({
   judge: field,
   category: field,
   stage: field,
-  parties: z.string().trim().max(12000),
+  parties: z.string().trim().max(partiesLimit),
   tracking: z.boolean(),
   tags: z.string().refine((value) => {
     const tags = splitTags(value)

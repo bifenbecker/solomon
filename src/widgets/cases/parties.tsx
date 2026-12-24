@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from "react"
 import { PencilLine, Plus } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { validCompanyCode } from "@/entities/case/company"
-import { parseParties, serializeParties, type Party } from "@/entities/case/parties"
+import {
+  parseParties,
+  partiesLimit,
+  partyRoleLabel,
+  serializeParties,
+  type Party,
+} from "@/entities/case/parties"
 import { lookupCompany } from "@/features/cases/company"
 import {
   Button,
@@ -73,11 +79,7 @@ function PartyGroups({
               const details = (
                 <span className="block min-w-0 flex-1 wrap-anywhere">
                   <span className="block">{party.name}</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {party.role === "other" && party.customRole
-                      ? party.customRole
-                      : t(`partyRoles.${party.role}`)}
-                  </span>
+                  <span className="block text-sm text-muted-foreground">{partyRoleLabel(party, t)}</span>
                 </span>
               )
               return (
@@ -149,7 +151,7 @@ export function PartiesEditor({
             value={legacy}
             spellCheck={false}
             autoComplete="off"
-            maxLength={12000}
+            maxLength={partiesLimit}
             onChange={(event) => onChange(serializeParties({ items, legacy: event.target.value }))}
           />
         </Field>
@@ -166,7 +168,7 @@ export function PartiesEditor({
             if (party) next[index] = party
             else next.splice(index, 1)
             const serialized = serializeParties({ legacy, items: next })
-            if (party && serialized.length > 12000) return false
+            if (party && serialized.length > partiesLimit) return false
             onChange(serialized)
             setSelection(null)
             const target = party ? `party-row-${index}` : `party-add-${selection.type}`
