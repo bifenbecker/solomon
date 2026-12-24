@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl"
 import {
   Bell,
   BriefcaseBusiness,
+  Building2,
   CalendarDays,
   Ellipsis,
   Files,
@@ -26,6 +27,7 @@ import { Brand, Button, Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigg
 const icons = {
   today: LayoutDashboard,
   cases: BriefcaseBusiness,
+  counterparties: Building2,
   chats: MessagesSquare,
   calendar: CalendarDays,
   documents: Files,
@@ -40,8 +42,8 @@ type Destination = keyof typeof icons
 const lawyerTabs = ["today", "cases", "chats", "calendar"] as const
 const clientTabs = ["cases", "chats", "documents"] as const
 const services = ["registry", "mcp", "devices"] as const
-const more = ["documents", ...services, "settings"] as const
-const lawyerLinks = [...lawyerTabs, "documents", "notifications"] as const
+const more = ["counterparties", "documents", ...services, "settings"] as const
+const lawyerLinks = [...lawyerTabs, "counterparties", "documents", "notifications"] as const
 const clientLinks = [...clientTabs, "notifications"] as const
 
 function href(key: Destination) {

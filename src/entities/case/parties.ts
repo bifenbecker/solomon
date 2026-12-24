@@ -1,12 +1,20 @@
 import { z } from "zod"
+import { company, companyCode, type Company } from "./company.ts"
 
 const prefix = "solomon:parties:v1:"
-const party = z.strictObject({
-  type: z.enum(["person", "fop", "company", "other"]),
-  name: z.string(),
-  role: z.enum(["plaintiff", "defendant", "third", "other"]),
-  customRole: z.string().optional(),
-})
+const party = z
+  .strictObject({
+    type: z.enum(["person", "fop", "company", "other"]),
+    name: z.string(),
+    role: z.enum(["plaintiff", "defendant", "third", "other"]),
+    customRole: z.string().optional(),
+    code: companyCode.optional(),
+    company: company.optional(),
+  })
+  .refine(
+    (item) =>
+      (!item.code || item.type === "company") && (!item.company || item.company.code === item.code),
+  )
 const data = z.strictObject({ legacy: z.string(), items: z.array(party).min(1) })
 
 export type Party = z.infer<typeof party>
@@ -26,13 +34,36 @@ export function serializeParties(data: PartyData): string {
   return data.items.length ? prefix + JSON.stringify(data) : data.legacy
 }
 
+export function companyCodes(items: Party[], requested?: string) {
+  const codes = new Set<string>()
+  for (const { code, company } of items) {
+    if (!code) continue
+    const fresh = company && Date.now() - Date.parse(company.checkedAt) < 86_400_000
+    if (requested ? code === requested : !fresh) codes.add(code)
+  }
+  return codes
+}
+
+export function updateCompanies(data: PartyData, results: Map<string, Company>) {
+  const items = data.items.map((party) => {
+    const value = party.code && results.get(party.code)
+    if (!value || value.code !== party.code) return party
+    const previous = party.company
+    if (previous && Date.parse(value.checkedAt) <= Date.parse(previous.checkedAt)) return party
+    return { ...party, company: value }
+  })
+  return items.some((item, index) => item !== data.items[index])
+    ? serializeParties({ ...data, items })
+    : null
+}
+
 export function partySummary(
   { legacy, items }: PartyData,
   t: (key: `partyRoles.${Party["role"]}`) => string,
 ): string {
-  const lines = items.map(({ name, role, customRole }) => {
+  const lines = items.map(({ name, role, customRole, code }) => {
     const label = role === "other" && customRole ? customRole : t(`partyRoles.${role}`)
-    return `${name} (${label})`
+    return `${name}${code ? ` · ${code}` : ""} (${label})`
   })
   if (legacy) lines.push(legacy)
   return lines.join("\n")

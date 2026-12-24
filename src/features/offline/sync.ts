@@ -2,7 +2,15 @@ import type { CaseItem, Member } from "@/entities/case"
 import type { Actor } from "@/shared/session"
 import { api, post } from "@/shared/api"
 import { recordId } from "@/shared/record-id"
-import { clearOffline, type Appointment, type Dialog, type Pending, type Snapshot } from "./storage"
+import {
+  clearOffline,
+  invalidate,
+  lawyerRole,
+  type Appointment,
+  type Dialog,
+  type Pending,
+  type Snapshot,
+} from "./storage"
 
 export async function checkActor(actor: Actor) {
   const { actor: current, status } = await api<{ actor: Actor | null; status: string }>("/api/me")
@@ -11,22 +19,19 @@ export async function checkActor(actor: Actor) {
     await clearOffline(actor.deviceId)
     throw new Error("expired")
   }
+  if (actor.lawyer && !current.lawyer) {
+    await invalidate(actor.deviceId)
+    throw new Error("expired")
+  }
 }
 
 function sameAccess(a: CaseItem["role"], b: CaseItem["role"]) {
   return (a === "client") === (b === "client")
 }
 
-async function dialogs(actor: Actor, caseId: string, role: CaseItem["role"]): Promise<Dialog[]> {
-  const { items } = await api<{ items: Member[] }>(`/api/cases/${caseId}/members`)
-  const members = items.filter((item) => item.status === "active")
+function dialogs(actor: Actor, members: Member[], role: CaseItem["role"]): Dialog[] {
   const lawyers = members.filter((item) => item.role !== "client")
-  if (
-    !members.some((item) => item.userId === actor.id && sameAccess(item.role, role)) ||
-    !lawyers.length ||
-    lawyers.some((item) => !item.fingerprints.length)
-  )
-    return []
+  if (!lawyers.length || lawyers.some((item) => !item.fingerprints.length)) return []
   const fingerprints = lawyers.flatMap((item) => item.fingerprints)
   const result: Dialog[] = role === "client" ? [] : [{ fingerprints }]
   for (const member of members) {
@@ -85,12 +90,27 @@ export async function snapshot(actor: Actor, previous?: Snapshot, stale = false)
             ? card.joinedAt === joinedAt
             : !stale && !!updatedAt && card.updatedAt === updatedAt),
       )
-      const available = await dialogs(actor, id, role)
+      const { items } = await api<{ items: Member[] }>(`/api/cases/${id}/members`)
+      const members = items.filter((member) => member.status === "active")
+      const self = members.find((member) => member.userId === actor.id)
+      const available = self && sameAccess(self.role, role) ? dialogs(actor, members, role) : []
+      let parties
+      if (
+        actor.lawyer &&
+        lawyerRole(role) &&
+        lawyerRole(self?.role) &&
+        !item.deletedAt &&
+        item.parties
+      ) {
+        const { open } = await import("@/shared/crypto")
+        parties = await open(item.parties, `parties:${id}`).catch(() => undefined)
+      }
       for (const dialog of available) {
         dialog.draft = old?.dialogs?.find((item) => item.clientId === dialog.clientId)?.draft
       }
       return {
         item: { ...item, parties: null },
+        parties,
         id,
         number,
         court,

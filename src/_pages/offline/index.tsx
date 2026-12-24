@@ -26,7 +26,7 @@ import {
 } from "@/features/offline/reader"
 import { Today } from "../today"
 import { CalendarPage } from "../calendar"
-import { OfflineCases } from "./cases"
+import { OfflineCases, OfflineCounterparties } from "./cases"
 import { OfflineChats, type Draft } from "./chats"
 
 type Status =
@@ -45,7 +45,7 @@ const reconnectDelays = [1000, 2500]
 function destination() {
   if (location.pathname !== "/offline") return location.pathname + location.search + location.hash
   const section = offlineSection(new URL(location.href))
-  return ["cases", "calendar", "chats"].includes(section) ? `/${section}` : "/"
+  return ["cases", "counterparties", "calendar", "chats"].includes(section) ? `/${section}` : "/"
 }
 
 function SavedWorkspace({ reader, active }: { reader: Reader; active: () => boolean }) {
@@ -114,7 +114,9 @@ function SavedWorkspace({ reader, active }: { reader: Reader; active: () => bool
           {section === "today" && actor.lawyer ? (
             <Today saved={data} />
           ) : section === "cases" || section === "today" ? (
-            <OfflineCases key={path} cards={data.cards} caseId={caseId} />
+            <OfflineCases key={path} cards={data.cards} caseId={caseId} lawyer={data.lawyer === true} />
+          ) : section === "counterparties" && data.lawyer === true ? (
+            <OfflineCounterparties cards={data.cards} />
           ) : section === "calendar" ? (
             <CalendarPage
               key={params.toString()}
