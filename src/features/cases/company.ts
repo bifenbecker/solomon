@@ -19,6 +19,8 @@ export function useCompanySync({ id, role, deletedAt, updatedAt }: CaseItem, tex
   const cache = useQueryClient()
   const t = useTranslations("cases")
   const manual = useRef<(code: string) => void>(null)
+  const missing = useRef(new Map<string, number>())
+  const retryAt = useRef(0)
 
   useEffect(() => {
     if (!text || role === "client" || deletedAt) return
@@ -26,25 +28,45 @@ export function useCompanySync({ id, role, deletedAt, updatedAt }: CaseItem, tex
     if (!data.items.some((party) => party.code)) return
     let active = true
     let running = false
+    let stale = false
+    let retry: number | undefined
     const available = () => active && navigator.onLine && !document.hidden
 
+    function scheduleRetry() {
+      window.clearTimeout(retry)
+      retry = window.setTimeout(check, retryAt.current - Date.now())
+    }
+
     async function sync(requested?: string) {
+      if (!requested && retryAt.current > Date.now()) return scheduleRetry()
       if (running || !available()) {
         if (requested) toast.info(t(running ? "companyUi.loading" : "companyUi.unavailable"))
         return
       }
+      if (stale) return cache.invalidateQueries({ queryKey: ["cases"] })
       const codes = companyCodes(data.items, requested)
+      for (const [code, until] of missing.current) {
+        if (until <= Date.now()) missing.current.delete(code)
+      }
       if (!codes.size) return
       running = true
       try {
         const results = new Map<string, Company>()
         for (const code of codes) {
           if (!available()) return
+          if (!requested && missing.current.has(code)) continue
           try {
             results.set(code, await lookupCompany(code))
+            missing.current.delete(code)
           } catch (error) {
+            if (!active) return
+            if (error instanceof ApiProblem && error.status === 429) {
+              retryAt.current = Date.now() + 310_000
+              scheduleRetry()
+            }
             if (requested) throw error
             if (!(error instanceof ApiProblem) || error.status !== 404) break
+            missing.current.set(code, Date.now() + 3_600_000)
           }
         }
         if (!available() || !results.size) return
@@ -61,7 +83,12 @@ export function useCompanySync({ id, role, deletedAt, updatedAt }: CaseItem, tex
           void cache.invalidateQueries({ queryKey: ["cases"] })
         }
         if (requested && available()) toast.success(t(next ? "synced" : "companyUi.cached"))
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiProblem && error.status === 409 && error.code === "case_changed") {
+          stale = true
+          retryAt.current = Math.max(retryAt.current, Date.now() + 5_000)
+          void cache.invalidateQueries({ queryKey: ["cases"] })
+        }
         if (requested && available()) toast.error(t("companyUi.unavailable"))
       } finally {
         running = false
@@ -77,6 +104,7 @@ export function useCompanySync({ id, role, deletedAt, updatedAt }: CaseItem, tex
       active = false
       manual.current = null
       window.clearTimeout(start)
+      window.clearTimeout(retry)
       window.clearInterval(timer)
       window.removeEventListener("online", check)
     }
