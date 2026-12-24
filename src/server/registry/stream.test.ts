@@ -191,6 +191,88 @@ test("rejects an inconsistent ZIP entry count", async (t) => {
   await assert.rejects(run(t, body), { message: "incomplete", reason: "zip_count" })
 })
 
+test("accepts a complete ZIP in 128-byte chunks", { timeout: 5000 }, async (t) => {
+  const body = zip(part(0))
+  assert.equal((await run(t, chunks(body, 128), body.length)).rows, 1000)
+})
+
+test("keeps the original error when a bad header cancels the download", async (t) => {
+  const body = zip({ ...part(0, "bad\n" + data), stored: true })
+  await assert.rejects(run(t, chunks(body, 128), body.length), { message: "format" })
+})
+
+for (const queued of [true, false]) {
+  test(
+    `rejects trailing chunks without waiting for drain (queued: ${queued})`,
+    { timeout: 5000 },
+    async (t) => {
+      const body = Buffer.concat([zip(part(0)), Buffer.alloc(50000)])
+      const stream = queued
+        ? new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (let i = 0; i < body.length; i += 128) controller.enqueue(body.subarray(i, i + 128))
+              controller.close()
+            },
+          })
+        : chunks(body, 128)
+      await assert.rejects(run(t, stream, body.length), {
+        message: "incomplete",
+        reason: "zip_early_close",
+      })
+    },
+  )
+}
+
+test("rejects an early footer followed by a second consistent-looking footer", async (t) => {
+  const original = zip(part(0))
+  const body = Buffer.concat([original, original.subarray(-22)])
+  const length = original.readUInt32LE(original.length - 10)
+  body.writeUInt32LE(length + 22, body.length - 10)
+  await assert.rejects(run(t, body), { message: "incomplete", reason: "directory_header" })
+})
+
+test("rejects a shifted directory even when its size balances the offset", async (t) => {
+  const body = zip(part(0))
+  body.writeUInt32LE(body.readUInt32LE(body.length - 6) + 1, body.length - 6)
+  body.writeUInt32LE(body.readUInt32LE(body.length - 10) - 1, body.length - 10)
+  await assert.rejects(run(t, body), { message: "incomplete", reason: "zip_offset" })
+})
+
+test("matches central entries by name and local offset, not by directory order", async (t) => {
+  const body = zip(part(0), part(1, header))
+  const start = body.readUInt32LE(body.length - 6)
+  const middle = start + body.readUInt32LE(body.length - 10) / 2
+  const first = Buffer.from(body.subarray(start, middle))
+  body.copy(body, start, middle, body.length - 22)
+  first.copy(body, middle)
+  assert.equal((await run(t, body)).rows, 1000)
+})
+
+test("rejects a directory referring to the same local entry twice", async (t) => {
+  const body = zip(part(0), part(1, header))
+  const start = body.readUInt32LE(body.length - 6)
+  const middle = start + body.readUInt32LE(body.length - 10) / 2
+  body.copy(body, middle, start, middle)
+  await assert.rejects(run(t, body), { message: "incomplete", reason: "directory_entry" })
+})
+
+for (const [field, position, reason] of [
+  ["disk entry count", -14, "zip_count"],
+  ["disk number", -18, "zip_disk"],
+  ["central CRC", 16, "directory_crc"],
+  ["compressed size", 20, "directory_metadata"],
+  ["uncompressed size", 24, "directory_metadata"],
+  ["local header offset", 42, "directory_entry"],
+  ["file name", 46, "directory_entry"],
+] as const) {
+  test(`rejects inconsistent ${field}`, async (t) => {
+    const body = zip(part(0))
+    const start = position < 0 ? body.length : body.readUInt32LE(body.length - 6)
+    body[start + position] ^= 1
+    await assert.rejects(run(t, body), { message: "incomplete", reason })
+  })
+}
+
 test("still rejects header-only hearings and documents", async (t) => {
   const hearings = "date\tjudges\tcase\tcourt_name\tcourt_room\tcase_involved\tcase_description\n"
   const content =
