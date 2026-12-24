@@ -79,6 +79,7 @@ services:
       retries: 10
   worker:
     <<: *runtime
+    stop_grace_period: 30s
     environment:
       <<: *environment
       SOLOMON_WORKER: "1"

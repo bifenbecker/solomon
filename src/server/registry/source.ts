@@ -25,7 +25,14 @@ const dataset = z.object({
   organization: z.object({ id: z.string() }),
   resources: z.array(z.object({ url: z.string() }).passthrough()),
 })
-export class ImportFailure extends Error {}
+export class ImportFailure extends Error {
+  readonly reason?: string
+
+  constructor(code: string, reason?: string) {
+    super(code)
+    this.reason = reason
+  }
+}
 
 export type Source = {
   name: string

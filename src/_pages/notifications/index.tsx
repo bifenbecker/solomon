@@ -51,6 +51,7 @@ const icons = {
   registry_update: FolderSync,
   registry_ambiguous: FolderSync,
   registry_unmatched: FolderSync,
+  registry_failure: FolderSync,
 }
 type Notice = {
   id: string

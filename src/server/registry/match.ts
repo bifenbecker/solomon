@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg"
 import { z } from "zod"
 import { parseDsaParties } from "../../entities/case/dsa.ts"
 import type { Party } from "../../entities/case/parties.ts"
@@ -142,6 +143,7 @@ async function notify(q: typeof query, id: string, kind: string, version: string
 export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
   return transaction(async (q) => {
     await q("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    if (!actor) await q("SET LOCAL statement_timeout='30s'; SET LOCAL lock_timeout='5s'")
     const [record] = await q<Case>(
       `
       SELECT c.number,c.court,c.proceeding,c.judge,c.category,c.stage,c.manual_fields,c.registry_at,c.tracking,
@@ -243,11 +245,11 @@ export async function syncCase(caseId: string, actor?: Actor, choice?: Choice) {
   })
 }
 
-export async function syncTracked() {
+export async function syncTracked(client: PoolClient, heartbeat: () => Promise<void>) {
   let after = ""
   let failures = 0
   for (;;) {
-    const batch = await query<{ case_id: string }>(
+    const { rows: batch } = await client.query<{ case_id: string }>(
       "SELECT case_id FROM registry_tracking WHERE case_id>$1 ORDER BY case_id LIMIT 100",
       [after],
     )
@@ -260,8 +262,9 @@ export async function syncTracked() {
       after = row.case_id
     }
     if (batch.length < 100) break
+    await heartbeat()
   }
-  await query(`INSERT INTO notifications(user_id,case_id,kind,href,dedupe)
+  await client.query(`INSERT INTO notifications(user_id,case_id,kind,href,dedupe)
     SELECT m.user_id,m.case_id,'registry_unmatched','/cases/'||m.case_id,
       'registry_unmatched:'||m.case_id||':'||m.user_id||':'||extract(epoch FROM t.since)
     FROM registry_tracking t JOIN members m USING(case_id)

@@ -149,7 +149,7 @@ export async function ingest(
         }
         yield Buffer.from(value.buffer, value.byteOffset, value.byteLength)
       }
-      if (downloaded !== source.size) throw new ImportFailure("incomplete")
+      if (downloaded !== source.size) throw new ImportFailure("incomplete", "download_size")
     } finally {
       await reader.cancel().catch(() => undefined)
     }
@@ -177,18 +177,16 @@ export async function ingest(
       } catch {
         throw new ImportFailure("format")
       }
-      if (
-        entry &&
-        (checksum !== entry.vars.crc32 ||
-          size !== (entry.vars as Entry["vars"] & { uncompressedSize: number }).uncompressedSize)
-      ) {
-        throw new ImportFailure("incomplete")
+      if (entry) {
+        if (checksum !== entry.vars.crc32) throw new ImportFailure("incomplete", "entry_crc")
+        if (size !== (entry.vars as Entry["vars"] & { uncompressedSize: number }).uncompressedSize)
+          throw new ImportFailure("incomplete", "entry_size")
       }
       if (kind === "documents") documentChecksum = checksum
     }
     if (!kind) {
       for await (const chunk of checked()) if (chunk.length) signal.throwIfAborted()
-      return
+      return 0
     }
     const header = headers[kind].split(" ")
     const parser = parse({
@@ -255,18 +253,22 @@ export async function ingest(
       },
       { signal },
     )
-    if (!count) throw new ImportFailure("incomplete")
+    if (!seen) throw new ImportFailure("incomplete", "missing_header")
+    if (!count && kind !== "stages") throw new ImportFailure("incomplete", "empty_file")
+    return count
   }
   if (!zip) await consume(download(), "hearings")
   else {
     const files = new Set<string>()
+    const parts = new Map<number, number>()
+    let stageDate: string | undefined
     await pipeline(
       download(),
       unzipper.Parse({ forceStream: true }),
       async (entries: AsyncIterable<Entry>) => {
         for await (const entry of entries) {
           if (
-            files.has(entry.path) ||
+            (source.name !== "stages" && files.has(entry.path)) ||
             files.size >= 128 ||
             entry.type !== "File" ||
             entry.vars.flags & 9 ||
@@ -275,8 +277,13 @@ export async function ingest(
             throw new ImportFailure("format")
           files.add(entry.path)
           if (source.name === "stages") {
-            if (!/^\d\d\.\d\d\.\d{4}_\d+\.csv$/.test(entry.path)) throw new ImportFailure("format")
-            await consume(entry, "stages", entry)
+            const match = /^(\d\d\.\d\d\.\d{4})_(\d+)\.csv$/.exec(entry.path)
+            if (!match || !localDate(match[1])) throw new ImportFailure("format")
+            stageDate ??= match[1]
+            if (stageDate !== match[1]) throw new ImportFailure("incomplete", "part_date")
+            const part = Number(match[2])
+            if (parts.has(part)) throw new ImportFailure("incomplete", "duplicate_part")
+            parts.set(part, await consume(entry, "stages", entry))
           } else {
             if (!/^[a-z_]+\.csv$/.test(entry.path)) throw new ImportFailure("format")
             await consume(entry, entry.path === "documents.csv" ? "documents" : undefined, entry)
@@ -285,18 +292,20 @@ export async function ingest(
       },
       { signal },
     )
-    if (
-      tail.length !== 22 ||
-      tail.readUInt32LE(0) !== 0x06054b50 ||
-      tail.readUInt16LE(10) !== files.size ||
-      tail.readUInt32LE(12) + tail.readUInt32LE(16) + 22 !== source.size
-    )
-      throw new ImportFailure("incomplete")
+    if (tail.length !== 22 || tail.readUInt32LE(0) !== 0x06054b50)
+      throw new ImportFailure("incomplete", "zip_footer")
+    if (tail.readUInt16LE(10) !== files.size) throw new ImportFailure("incomplete", "zip_count")
+    if (tail.readUInt32LE(12) + tail.readUInt32LE(16) + 22 !== source.size)
+      throw new ImportFailure("incomplete", "zip_size")
     if (source.name === "stages") {
-      const parts = [...files].map((f) => Number(f.split("_")[1].split(".")[0])).sort((a, b) => a - b)
-      if (parts.some((part, i) => part !== i)) throw new ImportFailure("incomplete")
+      for (let i = 0; i < parts.size; i++) {
+        if (!parts.has(i)) throw new ImportFailure("incomplete", "part_gap")
+        if (!parts.get(i) && (i === 0 || i !== parts.size - 1))
+          throw new ImportFailure("incomplete", "empty_part")
+      }
     }
   }
-  if (rows < 1000 || rejected > rows * 0.02) throw new ImportFailure("incomplete")
+  if (rows < 1000) throw new ImportFailure("incomplete", "too_few_rows")
+  if (rejected > rows * 0.02) throw new ImportFailure("incomplete", "too_many_rejected")
   return { rows, rejected, needsReplay, documentChecksum }
 }

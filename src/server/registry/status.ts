@@ -9,7 +9,15 @@ export async function registryStatus(actor: Actor) {
   const [[job], sources, failures] = await Promise.all([
     query(
       `SELECT requested_at AS "requestedAt",started_at AS "startedAt",checked_at AS "checkedAt",
-      phase,source,progress,error,
+      phase,source,progress,error,heartbeat,
+      phase NOT IN ('idle','failed') AND NOT EXISTS (
+        SELECT FROM pg_locks WHERE locktype='advisory' AND granted
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND classid=0 AND objid=7242019 AND objsubid=1
+      ) AS orphaned,
+      ARRAY(SELECT json_build_object('source',f.source,'code',f.code)
+        FROM registry_failures f WHERE f.observed_at>=started_at AND f.code<>'interrupted'
+        AND phase<>'idle' ORDER BY f.id DESC LIMIT 5) AS issues,
       (phase NOT IN ('idle','failed') AND heartbeat<now()-interval '15 minutes')
         OR coalesce(requested_at<now()-interval '5 minutes',false) AS stalled,
       checked_at+make_interval(mins=>$1) AS "availableAt" FROM registry_job`,
